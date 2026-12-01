@@ -19,14 +19,16 @@ pub(crate) struct GlyphLabel<'a> {
     pub normal: Vector3,
     pub backward: bool,
     pub upside_down: bool,
+    /// True when the text style uses vertical glyph layout.
+    pub vertical_text: bool,
 }
 
 pub(crate) fn place_label(font: &ShapeFont, label: &GlyphLabel<'_>) -> Vec<Vec<Vector3>> {
     place_label_with_glyph(
         label,
         font.above(),
-        |ch| font.glyph_for_char(ch),
-        |number| font.glyph(number),
+        |ch| font.glyph_for_char_with_orientation(ch, label.vertical_text),
+        |number| font.glyph_with_orientation(number, label.vertical_text),
     )
 }
 
@@ -62,9 +64,9 @@ pub(crate) fn place_label_with_big_fonts(
         |ch| {
             if ch.is_ascii() {
                 if primary.contains_number(ch as u16) {
-                    return primary.glyph_for_char(ch);
+                    return primary.glyph_for_char_with_orientation(ch, label.vertical_text);
                 }
-                return fallback.glyph_for_char(ch);
+                return fallback.glyph_for_char_with_orientation(ch, label.vertical_text);
             }
             let character = ch.to_string();
             for (font, encoding) in big_fonts {
@@ -72,12 +74,12 @@ pub(crate) fn place_label_with_big_fonts(
                 if encoded.len() == 2 {
                     let number = u16::from_be_bytes([encoded[0], encoded[1]]);
                     if font.contains_number(number) {
-                        return normalized_glyph(font, number, primary.above());
+                        return normalized_glyph(font, number, primary.above(), label.vertical_text);
                     }
                 }
             }
             // Keep unsupported text visible using the conventional SHX '?'.
-            normalized_glyph(fallback, b'?' as u16, primary.above())
+            normalized_glyph(fallback, b'?' as u16, primary.above(), label.vertical_text)
         },
         |number| primary.glyph(number),
     )
@@ -87,8 +89,9 @@ fn normalized_glyph(
     font: &ShapeFont,
     number: u16,
     target_above: f64,
+    vertical_text: bool,
 ) -> (Vec<Vec<Vector2>>, f64) {
-    let (mut strokes, advance) = font.glyph(number);
+    let (mut strokes, advance) = font.glyph_with_orientation(number, vertical_text);
     let scale = target_above / font.above().max(1e-9);
     for stroke in &mut strokes {
         for point in stroke {
@@ -241,6 +244,7 @@ mod big_font_tests {
             normal: Vector3::UNIT_Z,
             backward: false,
             upside_down: false,
+            vertical_text: false,
         }
     }
 

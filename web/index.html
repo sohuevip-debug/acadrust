@@ -564,8 +564,8 @@
         if (drawing) setStatus(`${drawing.name} rendered in ${styleInput.options[styleInput.selectedIndex].text}`);
       });
       addEventListener("keydown", (event) => {
+        if (measuring === "area" && event.key === "Enter") { event.preventDefault(); finishAreaMeasurement(); return; }
         if (event.key !== "Escape") return;
-        if(measuring==="area"&&event.key==="Enter"){finishAreaMeasurement();return;}
         if(measuring){measuring=null;measurePoints=[];measureButton.classList.remove("active");measureAreaButton.classList.remove("active");canvas.style.cursor="default";drawMeasurements();setStatus("已退出测量");return;}
         if (!viewer) return;
         if (withViewer((active) => active.clear_selection())) { refreshProperties(); setStatus("Selection cleared"); }

@@ -380,6 +380,7 @@ impl Scene {
         let tolerance = tolerance_px.max(0.0);
         let width = viewport_px.0.max(1);
         let height = viewport_px.1.max(1);
+        let projector = ScreenProjector::new(view, (width, height));
         let mut best: Option<(&EntityRef, f64, f64)> = None;
 
         for stroke in &self.strokes {
@@ -388,8 +389,7 @@ impl Scene {
                     &mut best,
                     &stroke.source,
                     stroke.points.windows(2).map(|pair| (pair[0], pair[1])),
-                    view,
-                    (width, height),
+                    &projector,
                     x,
                     y,
                     tolerance,
@@ -398,7 +398,7 @@ impl Scene {
                 for curve in &stroke.curves {
                     // Conservative projected bounds reject distant curves before
                     // evaluating their 32-segment pick approximation.
-                    if !curve_may_hit_screen(curve, view, (width, height), x, y, tolerance) {
+                    if !curve_may_hit_screen(curve, &projector, x, y, tolerance) {
                         continue;
                     }
                     let mut previous = None;
@@ -408,8 +408,7 @@ impl Scene {
                                 &mut best,
                                 &stroke.source,
                                 std::iter::once((start, point)),
-                                view,
-                                (width, height),
+                                &projector,
                                 x,
                                 y,
                                 tolerance,
@@ -423,9 +422,9 @@ impl Scene {
 
         for fill in &self.fills {
             for triangle in fill.triangles.chunks_exact(3) {
-                let a = view.project(triangle[0], width, height);
-                let b = view.project(triangle[1], width, height);
-                let c = view.project(triangle[2], width, height);
+                let a = projector.project(triangle[0]);
+                let b = projector.project(triangle[1]);
+                let c = projector.project(triangle[2]);
                 if point_in_triangle(x, y, &a, &b, &c) {
                     let depth = a.depth.max(b.depth).max(c.depth);
                     consider_pick(&mut best, &fill.source, 0.0, depth, tolerance);
@@ -448,7 +447,7 @@ impl Scene {
                 baseline + glyph.axis_x * (end - start) + glyph.axis_y * glyph.height,
                 baseline + glyph.axis_y * glyph.height,
             ]
-            .map(|corner| view.project(corner, width, height));
+            .map(|corner| projector.project(corner));
             if point_in_quad(x, y, &corners) {
                 let depth = corners
                     .iter()
@@ -460,9 +459,9 @@ impl Scene {
 
         for picture in &self.pictures {
             for triangle in picture.triangles.chunks_exact(3) {
-                let a = view.project(triangle[0], width, height);
-                let b = view.project(triangle[1], width, height);
-                let c = view.project(triangle[2], width, height);
+                let a = projector.project(triangle[0]);
+                let b = projector.project(triangle[1]);
+                let c = projector.project(triangle[2]);
                 if point_in_triangle(x, y, &a, &b, &c) {
                     let depth = a.depth.max(b.depth).max(c.depth);
                     consider_pick(&mut best, &picture.source, 0.0, depth, tolerance);
@@ -501,6 +500,50 @@ impl Scene {
     }
 }
 
+/// Projection transform cached for one picking operation. Computing the view
+/// basis once avoids repeating normalization and trigonometry for every vertex.
+#[derive(Clone, Copy)]
+struct ScreenProjector {
+    target: Vector3,
+    right: Vector3,
+    up: Vector3,
+    normal: Vector3,
+    center_x: f64,
+    center_y: f64,
+    scale_x: f64,
+    scale_y: f64,
+}
+
+impl ScreenProjector {
+    fn new(view: &super::View, viewport_px: (u32, u32)) -> Self {
+        let width = viewport_px.0.max(1) as f64;
+        let height = viewport_px.1.max(1) as f64;
+        let (right, up, normal) = view.basis();
+        let world_height = view.height.max(1e-9);
+        let world_width = world_height * width / height;
+        Self {
+            target: view.target,
+            right,
+            up,
+            normal,
+            center_x: width * 0.5,
+            center_y: height * 0.5,
+            scale_x: width / world_width,
+            scale_y: height / world_height,
+        }
+    }
+
+    #[inline]
+    fn project(self, point: Vector3) -> super::ScreenPoint {
+        let delta = point - self.target;
+        super::ScreenPoint {
+            x: self.center_x + self.right.dot(&delta) * self.scale_x,
+            y: self.center_y - self.up.dot(&delta) * self.scale_y,
+            depth: self.normal.dot(&delta),
+        }
+    }
+}
+
 fn include(min: &mut Vector3, max: &mut Vector3, point: Vector3) {
     min.x = min.x.min(point.x);
     min.y = min.y.min(point.y);
@@ -536,8 +579,7 @@ fn consider_pick<'a>(
 /// Cheap conservative screen-space broad phase for analytic curves.
 fn curve_may_hit_screen(
     curve: &Curve,
-    view: &super::View,
-    viewport_px: (u32, u32),
+    projector: &ScreenProjector,
     x: f64,
     y: f64,
     tolerance: f64,
@@ -564,7 +606,7 @@ fn curve_may_hit_screen(
     let mut max_x = f64::NEG_INFINITY;
     let mut max_y = f64::NEG_INFINITY;
     for point in points.into_iter().take(count) {
-        let projected = view.project(point, viewport_px.0, viewport_px.1);
+        let projected = projector.project(point);
         if !projected.x.is_finite() || !projected.y.is_finite() {
             return true;
         }
@@ -582,8 +624,7 @@ fn pick_segments<'a, I>(
     best: &mut Option<(&'a EntityRef, f64, f64)>,
     source: &'a EntityRef,
     segments: I,
-    view: &super::View,
-    viewport_px: (u32, u32),
+    projector: &ScreenProjector,
     x: f64,
     y: f64,
     tolerance: f64,
@@ -591,8 +632,8 @@ fn pick_segments<'a, I>(
     I: Iterator<Item = (Vector3, Vector3)>,
 {
     for (start, end) in segments {
-        let start = view.project(start, viewport_px.0, viewport_px.1);
-        let end = view.project(end, viewport_px.0, viewport_px.1);
+        let start = projector.project(start);
+        let end = projector.project(end);
         let (distance, t) = screen_segment_distance(x, y, &start, &end);
         let depth = start.depth + (end.depth - start.depth) * t;
         consider_pick(best, source, distance, depth, tolerance);
@@ -670,8 +711,9 @@ mod curve_pick_bounds_tests {
             start: Vector3::new(-1.0, 0.0, 0.0),
             end: Vector3::new(1.0, 0.0, 0.0),
         };
-        assert!(curve_may_hit_screen(&curve, &view, (1000, 1000), 500.0, 500.0, 4.0));
-        assert!(!curve_may_hit_screen(&curve, &view, (1000, 1000), 500.0, 100.0, 4.0));
+        let projector = ScreenProjector::new(&view, (1000, 1000));
+        assert!(curve_may_hit_screen(&curve, &projector, 500.0, 500.0, 4.0));
+        assert!(!curve_may_hit_screen(&curve, &projector, 500.0, 100.0, 4.0));
     }
 
     #[test]
@@ -684,7 +726,8 @@ mod curve_pick_bounds_tests {
             start: 0.0,
             sweep: std::f64::consts::PI,
         };
-        assert!(curve_may_hit_screen(&curve, &view, (1000, 1000), 500.0, 400.0, 1.0));
+        let projector = ScreenProjector::new(&view, (1000, 1000));
+        assert!(curve_may_hit_screen(&curve, &projector, 500.0, 400.0, 1.0));
     }
 
     #[test]
@@ -697,6 +740,7 @@ mod curve_pick_bounds_tests {
             p3: Vector3::new(3.0, 0.0, 0.0),
             weights: [1.0, -1.0, 1.0, 1.0],
         };
-        assert!(curve_may_hit_screen(&curve, &view, (100, 100), -10000.0, -10000.0, 0.0));
+        let projector = ScreenProjector::new(&view, (100, 100));
+        assert!(curve_may_hit_screen(&curve, &projector, -10000.0, -10000.0, 0.0));
     }
 }

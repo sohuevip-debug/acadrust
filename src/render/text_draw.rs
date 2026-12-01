@@ -49,7 +49,8 @@ pub(crate) fn place_label_with_big_font(
                 }
                 return fallback.glyph_for_char(ch);
             }
-            let encoded = encoding.encode(&ch.to_string()).0;
+            let character = ch.to_string();
+            let encoded = encoding.encode(&character).0;
             if encoded.len() == 2 {
                 let number = u16::from_be_bytes([encoded[0], encoded[1]]);
                 if let Some(font) = big.filter(|font| font.contains_number(number)) {
@@ -74,7 +75,7 @@ fn normalized_glyph(
     let scale = target_above / font.above().max(1e-9);
     for stroke in &mut strokes {
         for point in stroke {
-            *point *= scale;
+            *point = *point * scale;
         }
     }
     (strokes, advance * scale)

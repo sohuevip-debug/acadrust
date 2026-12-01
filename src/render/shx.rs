@@ -88,7 +88,14 @@ impl ShapeFont {
         // and epilogue deliberately return the pen to the cell origin after
         // drawing; using that final x as the text advance would make every
         // Chinese character overlap. The font record carries the cell width.
-        let advance = self.bigfont.map(|metrics| metrics.width).unwrap_or(pen_advance);
+        // Extended/third-party BigFonts may report a zero cell width.
+        // Treat that as missing metrics and retain the glyph's measured pen
+        // advance; otherwise every character would be placed at the same X.
+        let advance = self
+            .bigfont
+            .map(|metrics| metrics.width)
+            .filter(|width| width.is_finite() && *width > 1e-9)
+            .unwrap_or(pen_advance);
         (strokes, advance)
     }
 
@@ -735,6 +742,33 @@ mod tests {
         assert!((advance - 10.0).abs() < 1e-6);
         assert_eq!(strokes.len(), 1);
         assert!(strokes[0].iter().any(|point| (point.y - 6.0).abs() < 1e-6));
+    }
+
+    #[test]
+    fn zero_width_bigfont_metadata_uses_measured_glyph_advance() {
+        let mut shapes = HashMap::new();
+        shapes.insert(0x4e2d, ShapeDef {
+            // Pen-down, draw a four-unit horizontal stroke, pen-up, end.
+            codes: vec![1, 8, 4, 0, 0],
+        });
+        let font = ShapeFont {
+            above: 64.0,
+            shapes,
+            names: HashMap::new(),
+            bigfont: Some(BigFontMetrics {
+                height: 64.0,
+                width: 0.0,
+                base_up: 64.0,
+                base_down: 0.0,
+                extended: true,
+                vertical: false,
+                vertical_dual: false,
+            }),
+            unicode: false,
+        };
+        let (strokes, advance) = font.glyph(0x4e2d);
+        assert_eq!(strokes.len(), 1);
+        assert!((advance - 4.0).abs() < 1e-9);
     }
 
     #[test]

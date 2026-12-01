@@ -449,10 +449,15 @@ fn explode_table(table: &Table) -> Vec<EntityType> {
             text.common = inherit_common(&table.common);
             text.normal = normal;
             text.rotation = content
-                .map(|content| content.rotation)
-                .filter(|rotation| rotation.is_finite())
+                .map(|content| {
+                    if content.rotation.is_finite() && content.rotation.abs() > 1e-12 {
+                        content.rotation
+                    } else {
+                        cell.rotation
+                    }
+                })
                 .unwrap_or(cell.rotation);
-            text.style = content
+            if let Some(style_name) = content
                 .map(|content| content.text_style_name.as_str())
                 .filter(|name| !name.is_empty())
                 .or_else(|| {
@@ -461,8 +466,9 @@ fn explode_table(table: &Table) -> Vec<EntityType> {
                         .map(|style| style.text_style_name.as_str())
                         .filter(|name| !name.is_empty())
                 })
-                .unwrap_or("")
-                .to_string();
+            {
+                text.style = style_name.to_string();
+            }
             text.attachment_point = AttachmentPoint::MiddleCenter;
             result.push(EntityType::MText(Box::new(text)));
         }

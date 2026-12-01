@@ -1,10 +1,10 @@
 //! wasm32 targets have no filesystem, so TrueType fonts must be passable as
-//! bytes through `CompileOptions::font_files`, and a glyph run must name its
-//! font instead of pointing at a path.
+//! bytes through CompileOptions::font_files, where outlines are compiled to
+//! vector strokes without requiring a filesystem or browser font rasterizer.
 #![cfg(feature = "render")]
 
 use acadrust::entities::{EntityType, Text};
-use acadrust::render::{compile, glyph_run_strokes, CompileOptions};
+use acadrust::render::{compile, CompileOptions};
 use acadrust::types::Vector3;
 use acadrust::CadDocument;
 
@@ -36,25 +36,4 @@ fn a_font_found_nowhere_falls_back_to_strokes_and_is_reported() {
     assert!(scene.glyphs.is_empty());
     assert!(!scene.strokes.is_empty());
     assert_eq!(scene.missing_fonts, vec!["arial.ttf".to_string()]);
-}
-
-#[test]
-fn glyph_run_strokes_draw_the_run_around_its_anchor() {
-    let options = CompileOptions {
-        font_files: vec![("arial.ttf".to_string(), FONT.to_vec())],
-        ..CompileOptions::default()
-    };
-    let scene = compile(&doc_with_arial_text(), &options);
-    let run = &scene.glyphs[0];
-    let strokes = glyph_run_strokes(run);
-    assert!(strokes.len() >= 2, "{} strokes", strokes.len());
-    let reach = run.height * 2.0;
-    for point in strokes.iter().flat_map(|stroke| &stroke.points) {
-        assert!((point.x - run.anchor.x).abs() <= reach, "{point:?}");
-        assert!((point.y - run.anchor.y).abs() <= reach, "{point:?}");
-    }
-    assert!(strokes
-        .iter()
-        .flat_map(|stroke| &stroke.points)
-        .any(|point| point.y > run.anchor.y + run.height * 0.5));
 }

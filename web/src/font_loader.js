@@ -1,5 +1,5 @@
 /**
- * Browser-side SHX catalog loader.
+ * Browser-side CAD font catalog loader.
  *
  * The renderer remains Rust/WASM: this module only resolves CAD style names
  * through cad-data's fonts.json, downloads SHX resources, and registers their

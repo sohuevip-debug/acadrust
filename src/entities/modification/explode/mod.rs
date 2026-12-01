@@ -463,7 +463,7 @@ fn explode_table(table: &Table) -> Vec<EntityType> {
                 true,
             )));
             hatch.add_path(boundary);
-            result.push(EntityType::Hatch(hatch));
+            result.push(EntityType::Hatch(Box::new(hatch)));
         }
     }
 

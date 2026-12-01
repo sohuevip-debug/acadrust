@@ -354,14 +354,19 @@
           viewer = pendingViewer;
           window.viewerDiagnostics = () => {
             const s = viewer.render_stats();
-            return { strokes:s[0], fills:s[1], glyphs:s[2], pictures:s[3], fallbacks:s[4], skipped:s[5], gpuStrokes:s[6], gpuFills:s[7], gpuSurfaces:s[8] };
+            const fonts = viewer.font_resource_report();
+            return { strokes:s[0], fills:s[1], glyphs:s[2], pictures:s[3], fallbacks:s[4], skipped:s[5], gpuStrokes:s[6], gpuFills:s[7], gpuSurfaces:s[8], fonts };
           };
           pendingViewer = null;
           refreshLayers();
           refreshProperties();
           setControlsEnabled(true);
-          const fontSummary = `SHX 已加载 ${loadedFonts.loaded} 个，未匹配 ${loadedFonts.missing.length} 个，加载失败 ${loadedFonts.failed.length} 个`;
-          setStatus(`${drawing.name} 已打开${layout === "Model" ? "" : `（布局 ${layout}）`}，${fontSummary}`);
+          const bigFontChecks = loadedFonts.parsed
+            .filter(font => /gbcbig|hztxt/i.test(font.name))
+            .map(font => `${font.name} ${font.status === "parsed" ? `解析 ${font.shapes} 字形，中文样本命中 ${font.sampleHits}/7` : "解析失败"}`);
+          const fontSummary = `SHX 下载 ${loadedFonts.loaded} 个，未匹配 ${loadedFonts.missing.length} 个，失败 ${loadedFonts.failed.length} 个`;
+          const bigFontSummary = bigFontChecks.length ? `；BigFont：${bigFontChecks.join("；")}` : "；未取得可用 BigFont";
+          setStatus(`${drawing.name} 已打开${layout === "Model" ? "" : `（布局 ${layout}）`}，${fontSummary}${bigFontSummary}`);
         } catch (error) {
           disposeViewer(pendingViewer);
           if (serial === loadSerial) {

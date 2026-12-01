@@ -3808,16 +3808,20 @@ impl Compiler<'_> {
                         .collect::<Vec<_>>(),
                     font.above(),
                 ),
-                FaceFont::ShapeWithBig { primary, big, encoding } => (
+                FaceFont::ShapeWithBig { primary, big, fallback, encoding } => (
                     data.text.chars().map(|ch| {
                         let bytes = encoding.encode(&ch.to_string()).0;
                         if bytes.len() == 2 {
                             let number = u16::from_be_bytes([bytes[0], bytes[1]]);
-                            if big.contains_number(number) {
-                                return big.glyph(number).1;
+                            if let Some(glyph) = big.as_ref().filter(|font| font.contains_number(number)) {
+                                return glyph.glyph(number).1 * primary.above() / glyph.above();
                             }
                         }
-                        primary.glyph_for_char(ch).1
+                        if ch.is_ascii() {
+                            primary.glyph_for_char(ch).1
+                        } else {
+                            fallback.glyph_for_char('?').1 * primary.above() / fallback.above()
+                        }
                     }).collect::<Vec<_>>(),
                     primary.above(),
                 ),

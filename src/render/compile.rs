@@ -1955,7 +1955,11 @@ impl Compiler<'_> {
         };
         let mut primary_shape = None;
         let mut big_shape = None;
-        if !primary_name.is_empty() && !is_ttf_name(primary_name) {
+        if !primary_name.is_empty() {
+            // A DWG TrueType face name can be an alias for an SHX resource in
+            // cad-data. Resolve registered aliases before falling back to
+            // simplex; the browser registers catalog bytes under both the
+            // physical filename and the exact style-table name.
             if let Some(bytes) = self.font_data(primary_name) {
                 primary_shape = super::shx::ShapeFont::load_bytes(bytes);
             }

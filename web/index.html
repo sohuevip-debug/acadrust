@@ -550,7 +550,7 @@
         event.preventDefault();
         const point = canvasPoint(event);
         if (event.button === 0) {
-          drag = { id: event.pointerId, mode: "select", x: point.x, y: point.y, cx: event.clientX, cy: event.clientY, moved: false };
+          drag = { id: event.pointerId, mode: "select", x: point.x, y: point.y, startX: point.x, startY: point.y, cx: event.clientX, cy: event.clientY, moved: false };
           canvas.setPointerCapture(event.pointerId);
           return;
         }
@@ -573,7 +573,8 @@
         drag.x = point.x;
         drag.y = point.y;
         if (drag.mode === "select") {
-          const threshold = 3 * canvasPixelScale();\n          if (Math.hypot(point.x - drag.startX, point.y - drag.startY) > threshold) drag.moved = true;
+          const threshold = 3 * canvasPixelScale();
+          if (Math.hypot(point.x - drag.startX, point.y - drag.startY) > threshold) drag.moved = true;
           return;
         }
         if (drag.mode === "roll") {

@@ -118,19 +118,40 @@ fn place_label_with_glyph(
         1.0
     };
     let mut cursor = 0.0;
+    let mut vertical_cursor = 0.0;
     let mut local = Vec::new();
     if let Some(number) = label.shape_number {
         let (strokes, advance) = shape_glyph(number);
-        push_strokes(&mut local, &strokes, cursor, width_factor);
-        cursor += advance * width_factor;
+        push_strokes(
+            &mut local,
+            &strokes,
+            if label.vertical_text { 0.0 } else { cursor },
+            if label.vertical_text { 0.0 } else { vertical_cursor },
+            width_factor,
+        );
+        if label.vertical_text {
+            vertical_cursor += above;
+        } else {
+            cursor += advance * width_factor;
+        }
     } else {
         for ch in label.text.chars() {
             if ch == '\r' {
                 continue;
             }
             let (strokes, advance) = glyph(ch);
-            push_strokes(&mut local, &strokes, cursor, width_factor);
-            cursor += advance * width_factor;
+            push_strokes(
+                &mut local,
+                &strokes,
+                if label.vertical_text { 0.0 } else { cursor },
+                if label.vertical_text { -vertical_cursor } else { 0.0 },
+                width_factor,
+            );
+            if label.vertical_text {
+                vertical_cursor += above;
+            } else {
+                cursor += advance * width_factor;
+            }
         }
     }
     let mut shift_x = match label.horizontal {
@@ -138,10 +159,18 @@ fn place_label_with_glyph(
         2 => -cursor,
         _ => 0.0,
     };
-    let mut shift_y = match label.vertical {
-        2 => -above * 0.5,
-        3 => -above,
-        _ => 0.0,
+    let mut shift_y = if label.vertical_text {
+        match label.vertical {
+            2 => vertical_cursor * 0.5,
+            3 => vertical_cursor,
+            _ => 0.0,
+        }
+    } else {
+        match label.vertical {
+            2 => -above * 0.5,
+            3 => -above,
+            _ => 0.0,
+        }
     };
     if label.horizontal == 4 {
         shift_x = -cursor * 0.5;
@@ -183,14 +212,20 @@ fn place_label_with_glyph(
 fn push_strokes(
     out: &mut Vec<Vec<Vector2>>,
     strokes: &[Vec<Vector2>],
-    cursor: f64,
+    cursor_x: f64,
+    cursor_y: f64,
     width_factor: f64,
 ) {
     for stroke in strokes {
         out.push(
             stroke
                 .iter()
-                .map(|point| Vector2::new(point.x * width_factor + cursor, point.y))
+                .map(|point| {
+                    Vector2::new(
+                        point.x * width_factor + cursor_x,
+                        point.y + cursor_y,
+                    )
+                })
                 .collect(),
         );
     }
@@ -246,6 +281,26 @@ mod big_font_tests {
             upside_down: false,
             vertical_text: false,
         }
+    }
+
+    #[test]
+    fn vertical_style_stacks_shx_glyphs_down_the_column() {
+        let font = shape_font(
+            r#"*0,4,TEST
+6,2,0,0
+*65,4,A
+1,8,(1,0),0
+*66,4,B
+1,8,(1,0),0
+"#,
+        );
+        let mut vertical = label("AB");
+        vertical.vertical_text = true;
+        let strokes = place_label(&font, &vertical);
+        assert_eq!(strokes.len(), 2);
+        assert!((strokes[0][0].y - 0.0).abs() < 1e-6);
+        assert!((strokes[1][0].y + 1.0).abs() < 1e-6);
+        assert!((strokes[0][0].x - strokes[1][0].x).abs() < 1e-6);
     }
 
     #[test]

@@ -698,7 +698,8 @@ impl Viewer {
         let mut viewer = Self::from_parts(canvas, document, options, scene).await?;
         if is_3d_model {
             viewer.view.direction = Vector3::new(1.0, -1.0, 1.0).normalize();
-            viewer.fit()?;
+            viewer.view.frame(&viewer.scene, viewer.config.width, viewer.config.height);
+            viewer.render()?;
         }
         Ok(viewer)
     }

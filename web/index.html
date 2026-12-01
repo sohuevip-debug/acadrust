@@ -489,7 +489,9 @@
             console.error(error);
             viewer = null;
             refreshLayers();
-              refreshProperties();
+            refreshAssembly();
+            refreshProperties();
+            assemblyPanel.classList.remove("open");
             resetLayouts();
             setControlsEnabled(false);
             drawGizmo();
@@ -691,7 +693,9 @@
         drawing = fileInput.files?.[0] ?? null;
         viewer = null;
         refreshLayers();
+        refreshAssembly();
         refreshProperties();
+        assemblyPanel.classList.remove("open");
         stopGizmoAnim();
         resetLayouts();
         setControlsEnabled(false);

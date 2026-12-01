@@ -448,6 +448,16 @@
       };
 
       canvas.addEventListener("contextmenu", (event) => event.preventDefault());
+      canvas.addEventListener("dblclick", (event) => {
+        if (!viewer || measuring) return;
+        event.preventDefault();
+        cancelPendingCameraInput();
+        measureAnnotations = [];
+        measurePoints = [];
+        drawMeasurements();
+        withViewer((active) => active.fit());
+        setStatus("已缩放至全图");
+      });
       canvas.addEventListener("wheel", (event) => {
         if (!viewer) return;
         event.preventDefault();

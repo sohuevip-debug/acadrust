@@ -565,6 +565,9 @@ fn curve_may_hit_screen(
     let mut max_y = f64::NEG_INFINITY;
     for point in points.into_iter().take(count) {
         let projected = view.project(point, viewport_px.0, viewport_px.1);
+        if !projected.x.is_finite() || !projected.y.is_finite() {
+            return true;
+        }
         min_x = min_x.min(projected.x);
         min_y = min_y.min(projected.y);
         max_x = max_x.max(projected.x);

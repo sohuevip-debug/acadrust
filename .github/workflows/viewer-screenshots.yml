@@ -1,0 +1,57 @@
+name: Browser drawing screenshots
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/render/**"
+      - "web/**"
+      - ".github/workflows/viewer-screenshots.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  screenshots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Build the actual browser viewer
+        run: |
+          cargo install wasm-bindgen-cli --version 0.2.121 --locked
+          cargo build --manifest-path web/Cargo.toml --target wasm32-unknown-unknown
+          wasm-bindgen --target web --out-dir web/pkg web/target/wasm32-unknown-unknown/debug/acadrust_wasm_viewer.wasm
+      - name: Get public CAD sample drawings
+        run: git clone --depth 1 https://github.com/mlightcad/cad-data.git cad-data
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install headless browser
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+      - name: Open drawings and capture fit / zoom screenshots
+        run: |
+          python3 -m http.server 8000 --directory web >/tmp/acadrust-web.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/ >/dev/null; then break; fi
+            sleep 1
+          done
+          node web/screenshot-smoke.mjs \
+            cad-data/data/block-color.dxf \
+            cad-data/data/hatch.dxf \
+            cad-data/data/baseline-sample.dwg \
+            cad-data/data/canteen.dwg
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: acadrust-browser-drawing-screenshots
+          path: artifacts/*.png
+          if-no-files-found: warn
+          retention-days: 14

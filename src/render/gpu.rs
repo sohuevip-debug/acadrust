@@ -455,11 +455,7 @@ impl Renderer {
     }
 
     fn is_selected(&self, source: &EntityRef) -> bool {
-        self.selection.contains(&source.handle)
-            || source
-                .insert_path
-                .iter()
-                .any(|handle| self.selection.contains(handle))
+        source_is_selected(&self.selection, source)
     }
 
     pub fn resize(&mut self, device: &wgpu::Device, width: u32, height: u32) {
@@ -1211,6 +1207,16 @@ fn srgb_to_linear(channel: f32) -> f32 {
     }
 }
 
+/// Test direct and inherited block-insert selection without allocating.
+#[inline]
+fn source_is_selected(selection: &HashSet<Handle>, source: &EntityRef) -> bool {
+    selection.contains(&source.handle)
+        || source
+            .insert_path
+            .iter()
+            .any(|handle| selection.contains(handle))
+}
+
 /// Update a single-selection set without allocating a replacement set.
 fn replace_single_selection(selection: &mut HashSet<Handle>, handle: Option<Handle>) -> bool {
     match handle {
@@ -1251,6 +1257,24 @@ mod tests {
                 + matrix[12 + row] * p[3];
         }
         out
+    }
+
+    #[test]
+    fn selection_matches_direct_entities_and_nested_insert_ancestors() {
+        let direct = Handle::new(10);
+        let outer_insert = Handle::new(20);
+        let inner_insert = Handle::new(30);
+        let unrelated = Handle::new(40);
+        let source = EntityRef {
+            handle: direct,
+            insert_path: vec![outer_insert, inner_insert],
+        };
+
+        assert!(source_is_selected(&HashSet::from([direct]), &source));
+        assert!(source_is_selected(&HashSet::from([outer_insert]), &source));
+        assert!(source_is_selected(&HashSet::from([inner_insert]), &source));
+        assert!(!source_is_selected(&HashSet::from([unrelated]), &source));
+        assert!(!source_is_selected(&HashSet::new(), &source));
     }
 
     #[test]

@@ -2108,6 +2108,7 @@ impl Compiler<'_> {
         let mut row_start = Vector3::ZERO;
         let mut line_y = 0.0;
         let mut cursor = 0.0;
+        let mut extra_line_offset = 0.0;
 
         for part in original {
             let EntityType::Text(mut text) = part else {
@@ -2119,7 +2120,7 @@ impl Compiler<'_> {
             if source_row_y.is_none_or(|previous| (previous - source_y).abs() > 1e-7) {
                 source_row_y = Some(source_y);
                 row_start = text.insertion_point;
-                line_y = source_y;
+                line_y = source_y + extra_line_offset;
                 cursor = 0.0;
             }
 
@@ -2139,6 +2140,7 @@ impl Compiler<'_> {
                     }
                     cursor += chunk_advance;
                     line_y -= line_spacing;
+                    extra_line_offset -= line_spacing;
                     cursor = 0.0;
                     chunk_advance = 0.0;
                     chunk_start = row_start + y_axis * line_y;
@@ -2161,6 +2163,7 @@ impl Compiler<'_> {
                     }
                     cursor = 0.0;
                     line_y -= line_spacing;
+                    extra_line_offset -= line_spacing;
                     chunk_advance = 0.0;
                     chunk_start = row_start + y_axis * line_y;
                 }

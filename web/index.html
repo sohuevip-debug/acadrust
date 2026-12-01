@@ -336,6 +336,10 @@
           if (layout === "Model") pendingViewer.render();
           else pendingViewer.set_layout(layout);
           viewer = pendingViewer;
+          window.viewerDiagnostics = () => {
+            const s = viewer.render_stats();
+            return { strokes:s[0], fills:s[1], glyphs:s[2], pictures:s[3], fallbacks:s[4], skipped:s[5], gpuStrokes:s[6], gpuFills:s[7], gpuSurfaces:s[8] };
+          };
           pendingViewer = null;
           refreshLayers();
           refreshProperties();

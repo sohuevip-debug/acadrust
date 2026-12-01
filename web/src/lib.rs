@@ -1,3 +1,4 @@
+use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
 
 use acadrust::render::{
@@ -395,6 +396,74 @@ impl Viewer {
             "不可见".to_string(), view.is_invisible().to_string(),
             "包围盒".to_string(), format!("{:?}", bounds),
         ])
+    }
+
+    /// Entity type counts from the parsed document, returned as alternating
+    /// type/count strings. This is independent of the active Model/Layout view.
+    pub fn entity_type_counts(&self) -> Vec<String> {
+        let mut counts: HashMap<&'static str, usize> = HashMap::new();
+        for entity in self.document.entities() {
+            *counts.entry(entity.as_entity().entity_type()).or_default() += 1;
+        }
+        let mut entries: Vec<_> = counts.into_iter().collect();
+        entries.sort_unstable_by(|a, b| a.0.cmp(b.0));
+        entries
+            .into_iter()
+            .flat_map(|(kind, count)| [kind.to_string(), count.to_string()])
+            .collect()
+    }
+
+    /// Per-entity display status for the currently compiled Model/Layout.
+    /// Each record is [handle, parsed type, status, reason]. Status is one of:
+    /// rendered, partial, fallback, skipped, or not_in_active_space.
+    pub fn entity_display_report(&self) -> Vec<String> {
+        let mut rendered = HashSet::new();
+        for source in self.scene.strokes.iter().map(|item| &item.source)
+            .chain(self.scene.fills.iter().map(|item| &item.source))
+            .chain(self.scene.glyphs.iter().map(|item| &item.source))
+            .chain(self.scene.pictures.iter().map(|item| &item.source))
+        {
+            rendered.insert(source.handle);
+        }
+
+        let mut fallbacks: HashMap<acadrust::Handle, Vec<String>> = HashMap::new();
+        for item in &self.scene.fallbacks {
+            fallbacks.entry(item.source.handle).or_default()
+                .push(format!("{}: no dedicated display mapping", item.kind));
+        }
+        let mut skipped: HashMap<acadrust::Handle, Vec<String>> = HashMap::new();
+        for item in &self.scene.skipped {
+            skipped.entry(item.source.handle).or_default()
+                .push(format!("{}: {}", item.kind, item.reason));
+        }
+
+        let mut report = Vec::new();
+        for entity in self.document.entities() {
+            let handle = entity.common().handle;
+            let has_rendered = rendered.contains(&handle);
+            let fallback_reasons = fallbacks.remove(&handle).unwrap_or_default();
+            let skipped_reasons = skipped.remove(&handle).unwrap_or_default();
+            let has_fallback = !fallback_reasons.is_empty();
+            let has_skipped = !skipped_reasons.is_empty();
+            let status = match (has_rendered, has_fallback, has_skipped) {
+                (true, false, false) => "rendered",
+                (true, _, _) => "partial",
+                (false, true, _) => "fallback",
+                (false, false, true) => "skipped",
+                (false, false, false) => "not_in_active_space",
+            };
+            let reason = fallback_reasons.into_iter()
+                .chain(skipped_reasons)
+                .collect::<Vec<_>>()
+                .join("; ");
+            report.extend([
+                handle.to_string(),
+                entity.as_entity().entity_type().to_string(),
+                status.to_string(),
+                reason,
+            ]);
+        }
+        report
     }
 
     /// Clear the selection and redraw.

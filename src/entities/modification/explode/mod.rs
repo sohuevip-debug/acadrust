@@ -350,6 +350,52 @@ fn explode_table(table: &Table) -> Vec<EntityType> {
     let merged = table.canonical_merged_ranges();
     let mut result = Vec::new();
 
+    // Paint cell backgrounds before grid lines and text. Resolve the
+    // background override from the most specific available cell/row/column
+    // style, then the table base style. Merged cells receive one fill.
+    let base_x = origin.dot(&horizontal);
+    let base_y = origin.dot(&vertical);
+    for (row_index, row) in table.rows.iter().enumerate() {
+        for (column_index, cell) in row.cells.iter().enumerate().take(table.columns.len()) {
+            let range = merged.iter().find(|range| range.contains(row_index, column_index));
+            if range.is_some_and(|range| range.top_row != row_index || range.left_col != column_index) {
+                continue;
+            }
+            let row_end = range.map(|range| range.bottom_row.min(table.rows.len() - 1)).unwrap_or(row_index);
+            let column_end = range.map(|range| range.right_col.min(table.columns.len() - 1)).unwrap_or(column_index);
+            let style = [
+                cell.style.as_ref(),
+                row.style.as_ref(),
+                table.columns.get(column_index).and_then(|column| column.style.as_ref()),
+                table.base_style.as_ref(),
+            ]
+            .into_iter()
+            .flatten()
+            .find(|style| {
+                style.fill_enabled
+                    && style.sets(CellStylePropertyFlags::BACKGROUND_COLOR)
+            });
+            let Some(style) = style else { continue; };
+            let mut hatch = Hatch::solid();
+            hatch.common = inherit_common(&table.common);
+            hatch.common.color = style.background_color;
+            hatch.normal = normal;
+            hatch.elevation = origin.dot(&normal);
+            let mut boundary = BoundaryPath::external();
+            boundary.add_edge(BoundaryEdge::Polyline(PolylineEdge::new(
+                vec![
+                    Vector2::new(base_x + x[column_index], base_y + y[row_index]),
+                    Vector2::new(base_x + x[column_end + 1], base_y + y[row_index]),
+                    Vector2::new(base_x + x[column_end + 1], base_y + y[row_end + 1]),
+                    Vector2::new(base_x + x[column_index], base_y + y[row_end + 1]),
+                ],
+                true,
+            )));
+            hatch.add_path(boundary);
+            result.push(EntityType::Hatch(hatch));
+        }
+    }
+
     // Draw grid edges as individual cell segments. A merged range suppresses
     // only the internal edges it actually covers; the former title-row
     // heuristic incorrectly treated any non-empty first row as a merged row.

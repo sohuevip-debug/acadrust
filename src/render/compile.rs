@@ -1967,6 +1967,13 @@ impl Compiler<'_> {
         if let Some(font) = primary_shape {
             return Some(FaceFont::Shape(font));
         }
+        let mut names = Vec::new();
+        if !style.true_type_font.is_empty() {
+            names.push(style.true_type_font.clone());
+        }
+        if !style.font_file.is_empty() {
+            names.push(style.font_file.clone());
+        }
         for name in &names {
             if let Some((file, _)) = self.memory_ttf(name) {
                 return Some(FaceFont::TrueType(TtfRef {

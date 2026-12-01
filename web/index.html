@@ -25,6 +25,12 @@
       #assembly { left: 16px; }
       #toggle-assembly[hidden] { display: none; }
       .assembly-node { display: block; width: 100%; padding: 7px 6px; border: 0; border-bottom: 1px solid #edf0f2; background: transparent; text-align: left; color: #465965; font-size: 12px; }
+      .assembly-children { margin: 0; padding: 0 0 0 12px; list-style: none; }
+      .assembly-row { display: flex; align-items: center; gap: 4px; min-height: 30px; }
+      .assembly-toggle { width: 22px; min-width: 22px; padding: 2px; border: 0; background: transparent; color: #82929b; }
+      .assembly-toggle:disabled { visibility: hidden; }
+      .assembly-select { flex: 1; min-width: 0; overflow-wrap: anywhere; text-align: left; padding: 5px 4px; border: 0; background: transparent; font-size: 12px; }
+      .assembly-meta { color: #8a98a1; font-size: 11px; }
       .assembly-node:hover { background: #edf3f6; color: #28749a; }
       .side-panel h2 { margin: 0 0 12px; font-size: 14px; font-weight: 650; }
       .layer-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; padding: 7px 2px; border-bottom: 1px solid #edf0f2; }
@@ -203,18 +209,40 @@
 
       const refreshAssembly = () => {
         assemblyList.replaceChildren();
+        const has3d = !!viewer && viewer.has_3d_geometry();
+        assemblyButton.hidden = !is3dMode || !has3d;
         if (!viewer || !is3dMode) { assemblyList.textContent = "切换到三维视图查看装配层级"; return; }
+        if (!has3d) { assemblyList.textContent = "当前图纸未检测到支持的三维实体"; return; }
         const values = viewer.assembly_tree();
-        if (!values.length) { assemblyList.textContent = "当前模型没有可识别的嵌套装配结构"; return; }
+        if (!values.length) { assemblyList.textContent = "三维模型中没有可识别的块引用层级"; return; }
+        const root = document.createElement("ul");
+        root.className = "assembly-children";
+        const stack = [{ depth: -1, list: root, remaining: Infinity }];
         for (let i = 0; i + 4 < values.length; i += 5) {
-          const [depth, name, handle, childCount, state] = values.slice(i, i + 5);
-          const item = document.createElement("button");
-          item.type = "button";
-          item.className = "assembly-node";
-          item.style.paddingLeft = (8 + Math.min(Number(depth), 12) * 14) + "px";
-          item.textContent = name + (state === "external" ? " · 外部参照" : state === "cycle" ? " · 循环引用" : " · " + handle);
-          if (Number(childCount) > 0) item.textContent += " · 子项 " + childCount;
-          item.addEventListener("click", () => {
+          const [depthText, name, handle, childCountText, state] = values.slice(i, i + 5);
+          const depth = Number(depthText);
+          const childCount = Number(childCountText);
+          while (stack.length > 1 && depth <= stack[stack.length - 1].depth) stack.pop();
+          while (stack.length > 1 && stack[stack.length - 1].remaining <= 0) stack.pop();
+          const parent = stack[stack.length - 1];
+          const item = document.createElement("li");
+          const row = document.createElement("div");
+          row.className = "assembly-row";
+          const toggle = document.createElement("button");
+          toggle.type = "button";
+          toggle.className = "assembly-toggle";
+          toggle.textContent = childCount > 0 && state === "normal" ? "▾" : "·";
+          toggle.disabled = childCount <= 0 || state !== "normal";
+          const label = document.createElement("button");
+          label.type = "button";
+          label.className = "assembly-select";
+          label.textContent = name;
+          const meta = document.createElement("span");
+          meta.className = "assembly-meta";
+          meta.textContent = state === "external" ? "外部参照" : state === "cycle" ? "循环引用" : handle;
+          label.append(document.createTextNode(" "));
+          label.append(meta);
+          label.addEventListener("click", () => {
             try {
               viewer.select_entity_by_handle(handle);
               refreshProperties(handle);
@@ -223,8 +251,23 @@
               setStatus("已在三维模型中选中 " + name);
             } catch (error) { setStatus("无法选择模型部件：" + error); }
           });
-          assemblyList.append(item);
+          row.append(toggle, label);
+          item.append(row);
+          parent.list.append(item);
+          if (childCount > 0 && state === "normal") {
+            const children = document.createElement("ul");
+            children.className = "assembly-children";
+            item.append(children);
+            toggle.addEventListener("click", () => {
+              const collapsed = children.hidden;
+              children.hidden = !collapsed;
+              toggle.textContent = collapsed ? "▾" : "▸";
+            });
+            stack.push({ depth, list: children, remaining: childCount });
+          }
+          if (parent.remaining !== Infinity) parent.remaining--;
         }
+        assemblyList.append(root);
       };
 
       const refreshProperties = (handle = null) => {

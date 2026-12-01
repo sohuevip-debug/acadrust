@@ -1866,7 +1866,7 @@ impl Compiler<'_> {
                     ""
                 };
                 if !ttf_name.is_empty()
-                    && !self.ttf_fonts.borrow().contains_key(&font_file_stem(ttf_name))
+                    && !self.ttf_fonts.borrow().contains_key(&font_file_stem(self.font_resource_name(ttf_name)))
                 {
                     let missing = lower_file_name(ttf_name);
                     if !self.scene.missing_fonts.contains(&missing) {

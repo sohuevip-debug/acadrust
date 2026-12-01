@@ -253,6 +253,11 @@ enum FaceFont {
         big_fonts: Vec<(super::shx::ShapeFont, &'static encoding_rs::Encoding)>,
         fallback: super::shx::ShapeFont,
     },
+    TrueType {
+        primary: super::ttf::TtfFont,
+        big_fonts: Vec<(super::shx::ShapeFont, &'static encoding_rs::Encoding)>,
+        fallback: super::shx::ShapeFont,
+    },
 }
 
 impl FaceFont {
@@ -282,6 +287,25 @@ impl FaceFont {
                 }
                 fallback.glyph_for_char('?').1 * primary.above() / fallback.above()
             }
+            Self::TrueType { primary, big_fonts, fallback } => {
+                if let Some(glyph) = primary.glyph(ch) {
+                    return glyph.advance;
+                }
+                if !ch.is_ascii() {
+                    let character = ch.to_string();
+                    for (font, encoding) in big_fonts {
+                        let bytes = encoding.encode(&character).0;
+                        if bytes.len() == 2 {
+                            let number = u16::from_be_bytes([bytes[0], bytes[1]]);
+                            if font.contains_number(number) {
+                                return font.glyph(number).1 * primary.above() / font.above();
+                            }
+                        }
+                    }
+                    return fallback.glyph_for_char('?').1 * primary.above() / fallback.above();
+                }
+                fallback.glyph_for_char(ch).1 * primary.above() / fallback.above()
+            }
         }
     }
 
@@ -289,6 +313,7 @@ impl FaceFont {
         match self {
             Self::Shape(font) => font.above(),
             Self::ShapeWithBig { primary, .. } => primary.above(),
+            Self::TrueType { primary, .. } => primary.above(),
         }
     }
 }
@@ -1745,6 +1770,10 @@ impl Compiler<'_> {
                 super::text_draw::place_label_with_big_fonts(
                     primary, big_fonts, fallback, label,
                 ),
+            Some(FaceFont::TrueType { primary, big_fonts, fallback }) =>
+                super::text_draw::place_label_with_ttf(
+                    primary, big_fonts, fallback, label,
+                ),
         };
         let mut style = resolve_style(self.doc, entity.common(), frame, &self.visual, self.sheet);
         apply_face_color(&mut style.rgb, self.visual.face_color);
@@ -1930,6 +1959,38 @@ impl Compiler<'_> {
                 });
             if let Some(font) = font {
                 big_fonts.push((font, resolve_big_font_encoding(name, self.font_encodings)));
+            }
+        }
+
+        // TrueType/OpenType styles use actual outline contours, not a raster
+        // canvas or the SHX fallback. Prefer the explicit TTF face name; some
+        // DWGs omit the extension from true_type_font.
+        let ttf_name = if !style.true_type_font.is_empty() {
+            style.true_type_font.as_str()
+        } else if is_ttf_name(&style.font_file) {
+            style.font_file.as_str()
+        } else {
+            ""
+        };
+        if !ttf_name.is_empty() {
+            let true_type = self
+                .font_data(ttf_name)
+                .and_then(super::ttf::TtfFont::load_bytes)
+                .or_else(|| {
+                    find_font_file(self.font_dirs, ttf_name, &["ttf", "ttc", "otf"])
+                        .and_then(|path| std::fs::read(path).ok())
+                        .and_then(|bytes| super::ttf::TtfFont::load_bytes(&bytes))
+                });
+            if let Some(primary) = true_type {
+                let fallback = self
+                    .font_data("simplex.shx")
+                    .and_then(super::shx::ShapeFont::load_bytes)
+                    .unwrap_or_else(super::stroke_font::font);
+                return Some(FaceFont::TrueType {
+                    primary,
+                    big_fonts,
+                    fallback,
+                });
             }
         }
 

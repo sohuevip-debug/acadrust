@@ -62,11 +62,8 @@ pub(crate) fn place_label_with_big_fonts(
         label,
         primary.above(),
         |ch| {
-            if ch.is_ascii() {
-                if primary.contains_number(ch as u16) {
-                    return primary.glyph_for_char_with_orientation(ch, label.vertical_text);
-                }
-                return fallback.glyph_for_char_with_orientation(ch, label.vertical_text);
+            if let Some(number) = primary.western_glyph_number(ch) {
+                return primary.glyph_with_orientation(number, label.vertical_text);
             }
             let character = ch.to_string();
             for (font, encoding) in big_fonts {
@@ -410,4 +407,36 @@ mod big_font_tests {
         );
         assert!(!strokes.is_empty(), "missing Chinese glyph should remain visible as SHX '?' strokes");
     }
+    #[test]
+    fn western_extended_latin_uses_primary_shx_single_byte_shapes() {
+        let primary = shape_font(
+            r#"*0,4,PRIMARY
+6,2,0,0
+*233,12,E_ACUTE
+1,8,(4,6),8,(4,-6),2,8,(2,0),0
+*128,12,EURO
+1,8,(4,6),8,(4,-6),2,8,(2,0),0
+"#,
+        );
+        let simplex = shape_font(r#"*0,4,SIMPLEX
+6,2,0,0
+*63,12,QUESTION
+1,8,(4,6),8,(4,-6),2,8,(2,0),0
+"#);
+        let big_fonts = Vec::new();
+        for value in ["é", "€"] {
+            let strokes = place_label_with_big_fonts(
+                &primary,
+                &big_fonts,
+                &simplex,
+                &label(value),
+            );
+            assert!(!strokes.is_empty(), "primary SHX should render {value}");
+            assert!(
+                strokes[0][0].x.abs() < 1e-6,
+                "the primary glyph must be placed, not replaced by fallback"
+            );
+        }
+    }
+
 }

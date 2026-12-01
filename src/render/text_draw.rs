@@ -421,7 +421,7 @@ mod big_font_tests {
         let simplex = shape_font(r#"*0,4,SIMPLEX
 6,2,0,0
 *63,12,QUESTION
-1,8,(4,6),8,(4,-6),2,8,(2,0),0
+1,8,(1,0),0
 "#);
         let big_fonts = Vec::new();
         for value in ["é", "€"] {
@@ -433,8 +433,9 @@ mod big_font_tests {
             );
             assert!(!strokes.is_empty(), "primary SHX should render {value}");
             assert!(
-                strokes[0][0].x.abs() < 1e-6,
-                "the primary glyph must be placed, not replaced by fallback"
+                (strokes[0][1].x - 4.0).abs() < 1e-6
+                    && (strokes[0][1].y - 6.0).abs() < 1e-6,
+                "the primary Western glyph should be selected instead of '?'"
             );
         }
     }

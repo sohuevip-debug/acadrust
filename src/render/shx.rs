@@ -15,6 +15,13 @@ pub(crate) struct ShapeFont {
     above: f64,
     shapes: HashMap<u16, ShapeDef>,
     names: HashMap<String, u16>,
+    bigfont: Option<BigFontMetrics>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct BigFontMetrics {
+    height: f64, width: f64, base_up: f64, base_down: f64,
+    extended: bool, vertical: bool, vertical_dual: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -61,7 +68,18 @@ impl ShapeFont {
         let Some(shape) = self.shapes.get(&number) else {
             return (Vec::new(), self.above() * 0.6);
         };
-        interpret(self, &shape.codes, 0)
+        let mut codes = shape.codes.as_slice();
+        let mut stripped = Vec::new();
+        if self.bigfont.is_some() && number > 0x00ff && codes.len() >= 2
+            && codes[0] == ((number >> 8) & 0xff) as i16
+            && codes[1] == (number & 0xff) as i16
+        {
+            let mut start = 2;
+            if codes.get(start) == Some(&0) { start += 1; }
+            stripped.extend_from_slice(&codes[start..]);
+            codes = &stripped;
+        }
+        interpret(self, codes, 0)
     }
 
     pub(crate) fn glyph_for_char(&self, ch: char) -> (Vec<Vec<Vector2>>, f64) {
@@ -127,6 +145,7 @@ fn parse_shp(text: &str) -> Option<ShapeFont> {
         above,
         shapes,
         names,
+        bigfont: None,
     })
 }
 
@@ -140,9 +159,8 @@ fn shp_numbers(line: &str) -> Vec<i16> {
 pub(super) fn parse_shx(data: &[u8]) -> Option<ShapeFont> {
     let end = data.iter().position(|byte| *byte == 0x1A)?;
     let header = std::str::from_utf8(&data[..end]).ok()?.to_ascii_lowercase();
-    if !header.contains("shapes") && !header.contains("unifont") {
-        return None;
-    }
+    if header.contains("bigfont") { return parse_bigfont(data, end + 1); }
+    if !header.contains("shapes") && !header.contains("unifont") { return None; }
     let rest = &data[end + 1..];
     if rest.len() < 2 {
         return None;
@@ -195,11 +213,67 @@ pub(super) fn parse_shx(data: &[u8]) -> Option<ShapeFont> {
         .and_then(|shape| shape.codes.first().copied())
         .unwrap_or(1)
         .max(1) as f64;
-    Some(ShapeFont {
-        above,
-        shapes,
-        names,
-    })
+    Some(ShapeFont { above, shapes, names, bigfont: None })
+}
+
+fn parse_bigfont(data: &[u8], content_start: usize) -> Option<ShapeFont> {
+    let mut cursor = content_start;
+    let _item_length = read_u16(data, &mut cursor)?;
+    let count = read_u16(data, &mut cursor)? as usize;
+    let range_count = read_u16(data, &mut cursor)? as usize;
+    if count == 0 || count > 100_000 || range_count > 4096 { return None; }
+    cursor = cursor.checked_add(range_count.checked_mul(4)?)?;
+    if cursor.checked_add(count.checked_mul(8)?)? > data.len() { return None; }
+    let mut directory = Vec::with_capacity(count);
+    for _ in 0..count {
+        let code = read_u16(data, &mut cursor)?;
+        let length = read_u16(data, &mut cursor)? as usize;
+        let offset = read_u32(data, &mut cursor)? as usize;
+        if code != 0 || length != 0 || offset != 0 { directory.push((code, length, offset)); }
+    }
+    let mut shapes = HashMap::with_capacity(directory.len());
+    for (code, length, offset) in directory {
+        let end = offset.checked_add(length)?;
+        if end > data.len() || offset < content_start { continue; }
+        // BigFont entries are raw bytecode; unlike ordinary SHX entries, a
+        // leading NUL is not a shape-name separator.
+        shapes.insert(code, ShapeDef { codes: data[offset..end].iter().map(|b| *b as i16).collect() });
+    }
+    if shapes.is_empty() { return None; }
+    let metrics = parse_bigfont_metrics(shapes.get(&0).map(|s| s.codes.as_slice()).unwrap_or(&[]));
+    let above = metrics.map(|m| m.base_up).unwrap_or(1.0).max(1.0);
+    Some(ShapeFont { above, shapes, names: HashMap::new(), bigfont: metrics })
+}
+
+fn read_u16(data: &[u8], cursor: &mut usize) -> Option<u16> {
+    let end = cursor.checked_add(2)?;
+    let bytes = data.get(*cursor..end)?;
+    *cursor = end;
+    Some(u16::from_le_bytes([bytes[0], bytes[1]]))
+}
+
+fn read_u32(data: &[u8], cursor: &mut usize) -> Option<u32> {
+    let end = cursor.checked_add(4)?;
+    let bytes = data.get(*cursor..end)?;
+    *cursor = end;
+    Some(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+}
+
+fn parse_bigfont_metrics(codes: &[i16]) -> Option<BigFontMetrics> {
+    let info_end = codes.iter().position(|v| *v == 0)?;
+    let mut tail = &codes[info_end + 1..];
+    while tail.first() == Some(&0) { tail = &tail[1..]; }
+    let byte = |i: usize| tail.get(i).copied().map(|v| v as u8);
+    let (base_up, base_down, height, width, vertical, extended, vertical_dual) = match tail.len() {
+        n if n >= 5 => { let h = byte(0)? as f64; (h, 0.0, h, byte(3)? as f64, byte(2)? != 0, true, false) }
+        4 if byte(1)? == 0 && byte(3)? != 0 && byte(3)? != byte(0)? => {
+            let h = byte(0)? as f64; (h, 0.0, h, byte(3)? as f64, byte(2)? != 0, true, false)
+        }
+        4 => { let up=byte(0)? as f64; let down=byte(1)? as f64; (up,down,up+down,up+down,byte(2)?!=0,false,false) }
+        3 => { let up=byte(0)? as f64; let modes=byte(1)?; let dual=modes==2; (up,0.0,up,up,modes!=0,dual,dual) }
+        _ => return None,
+    };
+    Some(BigFontMetrics { height, width, base_up, base_down, extended, vertical, vertical_dual })
 }
 
 fn interpret(font: &ShapeFont, codes: &[i16], depth: u32) -> (Vec<Vec<Vector2>>, f64) {
@@ -242,15 +316,44 @@ fn interpret(font: &ShapeFont, codes: &[i16], depth: u32) -> (Vec<Vec<Vector2>>,
                 }
             }
             7 => {
-                let number = next(codes, &mut index) as u16;
-                if let Some(shape) = font.shapes.get(&number) {
+                let first = next(codes, &mut index) as u8;
+                if let Some(metrics) = font.bigfont {
+                    if first == 0x8e || first == 0x8f {
+                        // BigFont vertical-dual orientation marker; no payload.
+                    } else {
+                        let (number, ox, oy, width, height) = if first == 0 {
+                            let hi = next(codes, &mut index) as u8;
+                            let lo = next(codes, &mut index) as u8;
+                            let ox = disp(next(codes, &mut index)) * pen.scale;
+                            let oy = disp(next(codes, &mut index)) * pen.scale;
+                            let h = next(codes, &mut index) as u8 as f64 * pen.scale;
+                            let w = if metrics.extended { next(codes, &mut index) as u8 as f64 * pen.scale } else { h };
+                            (((hi as u16) << 8) | lo as u16, ox, oy, w, h)
+                        } else {
+                            (first as u16, 0.0, 0.0, metrics.width * pen.scale, metrics.base_up * pen.scale)
+                        };
+                        if let Some(shape) = font.shapes.get(&number) {
+                            let (nested, _) = interpret(font, &shape.codes, depth + 1);
+                            let mut bounds = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+                            for p in nested.iter().flatten() {
+                                bounds.0 = bounds.0.min(p.x); bounds.1 = bounds.1.min(p.y);
+                                bounds.2 = bounds.2.max(p.x); bounds.3 = bounds.3.max(p.y);
+                            }
+                            let sx = if bounds.2 > bounds.0 { width / (bounds.2-bounds.0) } else { 1.0 };
+                            let sy = if bounds.3 > bounds.1 { height / (bounds.3-bounds.1) } else { 1.0 };
+                            for mut chain in nested {
+                                for p in &mut chain {
+                                    *p = Vector2::new(pen.x + ox + (p.x-bounds.0)*sx, pen.y + oy + (p.y-bounds.1)*sy);
+                                }
+                                if chain.len() >= 2 { strokes.push(chain); }
+                            }
+                        }
+                    }
+                } else if let Some(shape) = font.shapes.get(&(first as u16)) {
                     let (nested, _) = interpret(font, &shape.codes, depth + 1);
                     for mut chain in nested {
                         for point in &mut chain {
-                            *point = Vector2::new(
-                                pen.x + point.x * pen.scale,
-                                pen.y + point.y * pen.scale,
-                            );
+                            *point = Vector2::new(pen.x + point.x * pen.scale, pen.y + point.y * pen.scale);
                         }
                         strokes.push(chain);
                     }
@@ -275,7 +378,11 @@ fn interpret(font: &ShapeFont, codes: &[i16], depth: u32) -> (Vec<Vec<Vector2>>,
                 let spec = next(codes, &mut index);
                 draw_octant(&mut pen, &mut current, radius, spec);
             }
-            14 => skip_command(codes, &mut index),
+            14 => {
+                if !font.bigfont.map(|m| m.vertical_dual).unwrap_or(false) {
+                    skip_command(codes, &mut index);
+                }
+            },
             code if code >= 16 => {
                 let length = ((code as u16) >> 4) as f64 * pen.scale;
                 let direction = (code & 0x0F) as f64;

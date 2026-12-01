@@ -239,23 +239,25 @@ impl Viewer {
 
     /// Whether each layer is currently visible (not off and not frozen).
     /// The order matches layer_names().
-    pub fn layer_visibility(&self) -> Vec<bool> {
-        self.document.layers.iter().map(|layer| layer.is_visible()).collect()
+    pub fn layer_visibility(&self) -> Vec<u8> {
+        self.document.layers.iter().map(|layer| u8::from(layer.is_visible())).collect()
     }
 
     /// Whether each layer is explicitly turned off (independent of frozen state).
-    pub fn layer_off(&self) -> Vec<bool> {
-        self.document.layers.iter().map(|layer| layer.is_off()).collect()
+    pub fn layer_off(&self) -> Vec<u8> {
+        self.document.layers.iter().map(|layer| u8::from(layer.is_off())).collect()
     }
 
     /// Set the explicit frozen state without changing the off/on state.
     pub fn set_layer_frozen(&mut self, name: String, frozen: bool) -> Result<(), JsValue> {
-        let layer = self.document.layers.get_mut(&name)
-            .ok_or_else(|| js_error(format!("unknown layer: {name}")))?;
-        if frozen {
-            layer.freeze();
-        } else {
-            layer.thaw();
+        {
+            let layer = self.document.layers.get_mut(&name)
+                .ok_or_else(|| js_error(format!("unknown layer: {name}")))?;
+            if frozen {
+                layer.freeze();
+            } else {
+                layer.thaw();
+            }
         }
         self.renderer.clear_selection();
         self.scene = compile(&self.document, &self.options);
@@ -270,24 +272,26 @@ impl Viewer {
     }
 
     /// Whether each layer is frozen. The order matches layer_names().
-    pub fn layer_frozen(&self) -> Vec<bool> {
-        self.document.layers.iter().map(|layer| layer.is_frozen()).collect()
+    pub fn layer_frozen(&self) -> Vec<u8> {
+        self.document.layers.iter().map(|layer| u8::from(layer.is_frozen())).collect()
     }
 
     /// Whether each layer is locked. Locking does not hide a layer.
     /// The order matches layer_names().
-    pub fn layer_locked(&self) -> Vec<bool> {
-        self.document.layers.iter().map(|layer| layer.is_locked()).collect()
+    pub fn layer_locked(&self) -> Vec<u8> {
+        self.document.layers.iter().map(|layer| u8::from(layer.is_locked())).collect()
     }
 
     /// Turn a layer on or off, preserving its independent frozen/locked state.
     pub fn set_layer_visibility(&mut self, name: String, visible: bool) -> Result<(), JsValue> {
-        let layer = self.document.layers.get_mut(&name)
-            .ok_or_else(|| js_error(format!("unknown layer: {name}")))?;
-        if visible {
-            layer.turn_on();
-        } else {
-            layer.turn_off();
+        {
+            let layer = self.document.layers.get_mut(&name)
+                .ok_or_else(|| js_error(format!("unknown layer: {name}")))?;
+            if visible {
+                layer.turn_on();
+            } else {
+                layer.turn_off();
+            }
         }
         self.renderer.clear_selection();
         self.scene = compile(&self.document, &self.options);

@@ -44,6 +44,26 @@ struct Pen {
     scale: f64,
 }
 
+/// Inspect a SHX/SHP resource and count encoded sample glyphs it contains.
+/// Returns (shape count, sample glyph hits); None means the resource cannot be parsed.
+pub(crate) fn inspect_shape_font(
+    bytes: &[u8],
+    encoding_label: &str,
+    sample_text: &str,
+) -> Option<(usize, usize)> {
+    let font = ShapeFont::load_bytes(bytes)?;
+    let encoding = encoding_rs::Encoding::for_label(encoding_label.as_bytes())
+        .unwrap_or(encoding_rs::GBK);
+    let hits = sample_text.chars().filter(|character| {
+        if let Some(number) = font.western_glyph_number(*character) {
+            return font.contains_number(number);
+        }
+        let encoded = encoding.encode(&character.to_string()).0;
+        encoded.len() == 2 && font.contains_number(u16::from_be_bytes([encoded[0], encoded[1]]))
+    }).count();
+    Some((font.shapes.len(), hits))
+}
+
 impl ShapeFont {
     pub(crate) fn load(path: &Path) -> Option<Self> {
         let bytes = std::fs::read(path).ok()?;

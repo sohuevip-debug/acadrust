@@ -587,7 +587,11 @@ impl Viewer {
         let width = canvas.width().max(1);
         let height = canvas.height().max(1);
         let view = View::zoom_extents(&scene, width, height);
-        // Detect WebGPU adapter availability before choosing the backend. Some browsers expose\n        // navigator.gpu but return no adapter; in that case wgpu selects its WebGL2 backend.\n        let instance = wgpu::util::new_instance_with_webgpu_detection(\n            wgpu::InstanceDescriptor::new_without_display_handle(),\n        ).await;
+        // Detect WebGPU adapter availability before choosing the backend. Some browsers expose
+        // navigator.gpu but return no adapter; in that case wgpu selects its WebGL2 backend.
+        let instance = wgpu::util::new_instance_with_webgpu_detection(
+            wgpu::InstanceDescriptor::new_without_display_handle(),
+        ).await;
         let surface: wgpu::Surface<'static> = instance
             .create_surface(wgpu::SurfaceTarget::Canvas(canvas.clone()))
             .map_err(js_error)?;

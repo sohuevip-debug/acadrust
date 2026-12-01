@@ -73,18 +73,7 @@ impl ShapeFont {
         let Some(shape) = self.shapes.get(&number) else {
             return (Vec::new(), self.above() * 0.6);
         };
-        let mut codes = shape.codes.as_slice();
-        let mut stripped = Vec::new();
-        if self.bigfont.is_some() && number > 0x00ff && codes.len() >= 2
-            && codes[0] == ((number >> 8) & 0xff) as i16
-            && codes[1] == (number & 0xff) as i16
-        {
-            let mut start = 2;
-            if codes.get(start) == Some(&0) { start += 1; }
-            stripped.extend_from_slice(&codes[start..]);
-            codes = &stripped;
-        }
-        interpret(self, codes, 0)
+        interpret(self, &shape.codes, 0)
     }
 
     pub(crate) fn glyph_for_char(&self, ch: char) -> (Vec<Vec<Vector2>>, f64) {
@@ -240,9 +229,20 @@ fn parse_bigfont(data: &[u8], content_start: usize) -> Option<ShapeFont> {
     for (code, length, offset) in directory {
         let end = offset.checked_add(length)?;
         if end > data.len() || offset < content_start { continue; }
-        // BigFont entries are raw bytecode; unlike ordinary SHX entries, a
-        // leading NUL is not a shape-name separator.
-        shapes.insert(code, ShapeDef { codes: data[offset..end].iter().map(|b| *b as i16).collect() });
+        let record = &data[offset..end];
+        // BigFont records also carry a NUL-terminated name. CJK glyph names
+        // are commonly the encoded character itself; the shared 0x8E/0x8F
+        // subroutines have Chinese descriptive names. Strip the name for every
+        // non-metadata entry so the interpreter sees bytecode, not GBK bytes.
+        let codes = if code == 0 {
+            record.iter().map(|b| *b as i16).collect()
+        } else {
+            let Some(name_end) = record.iter().position(|byte| *byte == 0) else {
+                continue;
+            };
+            record[name_end + 1..].iter().map(|b| *b as i16).collect()
+        };
+        shapes.entry(code).or_insert_with(|| ShapeDef { codes });
     }
     if shapes.is_empty() { return None; }
     let metrics = parse_bigfont_metrics(shapes.get(&0).map(|s| s.codes.as_slice()).unwrap_or(&[]));
@@ -282,9 +282,6 @@ fn parse_bigfont_metrics(codes: &[i16]) -> Option<BigFontMetrics> {
 }
 
 fn interpret(font: &ShapeFont, codes: &[i16], depth: u32) -> (Vec<Vec<Vector2>>, f64) {
-    if depth > 8 {
-        return (Vec::new(), 0.0);
-    }
     let mut pen = Pen {
         x: 0.0,
         y: 0.0,
@@ -294,6 +291,27 @@ fn interpret(font: &ShapeFont, codes: &[i16], depth: u32) -> (Vec<Vec<Vector2>>,
     let mut stack = Vec::new();
     let mut strokes = Vec::new();
     let mut current = Vec::new();
+    interpret_into(font, codes, depth, &mut pen, &mut stack, &mut strokes, &mut current);
+    finish(&mut current, &mut strokes);
+    (strokes, pen.x)
+}
+
+/// Interpret a shape program in the caller's state. AutoCAD subshapes are
+/// subroutines: they share the pen position, pen state, scale and push/pop
+/// stack with the calling glyph. In particular gbcbig's 0x8E and 0x8F
+/// routines establish and restore the scale around each CJK glyph.
+fn interpret_into(
+    font: &ShapeFont,
+    codes: &[i16],
+    depth: u32,
+    pen: &mut Pen,
+    stack: &mut Vec<(f64, f64)>,
+    strokes: &mut Vec<Vec<Vector2>>,
+    current: &mut Vec<Vector2>,
+) {
+    if depth > 8 {
+        return;
+    }
     let mut index = 0;
     while index < codes.len() {
         let code = codes[index];
@@ -303,7 +321,7 @@ fn interpret(font: &ShapeFont, codes: &[i16], depth: u32) -> (Vec<Vec<Vector2>>,
             1 => pen.down = true,
             2 => {
                 pen.down = false;
-                finish(&mut current, &mut strokes);
+                finish(current, strokes);
             }
             3 => {
                 let divisor = next(codes, &mut index);
@@ -315,67 +333,71 @@ fn interpret(font: &ShapeFont, codes: &[i16], depth: u32) -> (Vec<Vec<Vector2>>,
             5 => stack.push((pen.x, pen.y)),
             6 => {
                 if let Some((x, y)) = stack.pop() {
-                    finish(&mut current, &mut strokes);
+                    finish(current, strokes);
                     pen.x = x;
                     pen.y = y;
                 }
             }
             7 => {
                 let first = next(codes, &mut index) as u8;
-                if let Some(metrics) = font.bigfont {
-                    if first == 0x8e {
-                        // Vertical-mode open marker; following bytecode is active.
-                    } else if first == 0x8f {
-                        // Vertical-mode close marker consumes its following byte.
-                        let _ = next(codes, &mut index);
+                if font.bigfont.is_some() && first == 0 {
+                    // Extended BigFont cell reference: code, offset, height,
+                    // and (for extended fonts) width follow the zero marker.
+                    let metrics = font.bigfont.expect("checked above");
+                    let hi = next(codes, &mut index) as u8;
+                    let lo = next(codes, &mut index) as u8;
+                    let ox = disp(next(codes, &mut index)) * pen.scale;
+                    let oy = disp(next(codes, &mut index)) * pen.scale;
+                    let height = next(codes, &mut index) as u8 as f64 * pen.scale;
+                    let width = if metrics.extended {
+                        next(codes, &mut index) as u8 as f64 * pen.scale
                     } else {
-                        let (number, ox, oy, width, height) = if first == 0 {
-                            let hi = next(codes, &mut index) as u8;
-                            let lo = next(codes, &mut index) as u8;
-                            let ox = disp(next(codes, &mut index)) * pen.scale;
-                            let oy = disp(next(codes, &mut index)) * pen.scale;
-                            let h = next(codes, &mut index) as u8 as f64 * pen.scale;
-                            let w = if metrics.extended { next(codes, &mut index) as u8 as f64 * pen.scale } else { h };
-                            (((hi as u16) << 8) | lo as u16, ox, oy, w, h)
-                        } else {
-                            (first as u16, 0.0, 0.0, metrics.width * pen.scale, metrics.base_up * pen.scale)
-                        };
-                        if let Some(shape) = font.shapes.get(&number) {
-                            let (nested, nested_advance) = interpret(font, &shape.codes, depth + 1);
-                            if number == 2 {
-                                // BigFont primitive #2 is commonly the terminal
-                                // pen-up cell-advance definition.
-                                pen.x = pen.x.max(pen.x + ox + nested_advance);
+                        height
+                    };
+                    let number = ((hi as u16) << 8) | lo as u16;
+                    if let Some(shape) = font.shapes.get(&number) {
+                        let (nested, nested_advance) = interpret(font, &shape.codes, depth + 1);
+                        let origin_x = pen.x;
+                        let origin_y = pen.y;
+                        if number == 2 {
+                            pen.x = (pen.x + ox + nested_advance).max(pen.x);
+                        }
+                        let mut bounds = (
+                            f64::INFINITY,
+                            f64::INFINITY,
+                            f64::NEG_INFINITY,
+                            f64::NEG_INFINITY,
+                        );
+                        for point in nested.iter().flatten() {
+                            bounds.0 = bounds.0.min(point.x);
+                            bounds.1 = bounds.1.min(point.y);
+                            bounds.2 = bounds.2.max(point.x);
+                            bounds.3 = bounds.3.max(point.y);
+                        }
+                        let sx = if bounds.2 > bounds.0 { width / (bounds.2 - bounds.0) } else { 1.0 };
+                        let sy = if bounds.3 > bounds.1 { height / (bounds.3 - bounds.1) } else { 1.0 };
+                        for mut chain in nested {
+                            for point in &mut chain {
+                                *point = Vector2::new(
+                                    origin_x + ox + (point.x - bounds.0) * sx,
+                                    origin_y + oy + (point.y - bounds.1) * sy,
+                                );
                             }
-                            let mut bounds = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
-                            for p in nested.iter().flatten() {
-                                bounds.0 = bounds.0.min(p.x); bounds.1 = bounds.1.min(p.y);
-                                bounds.2 = bounds.2.max(p.x); bounds.3 = bounds.3.max(p.y);
-                            }
-                            let sx = if bounds.2 > bounds.0 { width / (bounds.2-bounds.0) } else { 1.0 };
-                            let sy = if bounds.3 > bounds.1 { height / (bounds.3-bounds.1) } else { 1.0 };
-                            for mut chain in nested {
-                                for p in &mut chain {
-                                    *p = Vector2::new(pen.x + ox + (p.x-bounds.0)*sx, pen.y + oy + (p.y-bounds.1)*sy);
-                                }
-                                if chain.len() >= 2 { strokes.push(chain); }
+                            if chain.len() >= 2 {
+                                strokes.push(chain);
                             }
                         }
                     }
                 } else if let Some(shape) = font.shapes.get(&(first as u16)) {
-                    let (nested, _) = interpret(font, &shape.codes, depth + 1);
-                    for mut chain in nested {
-                        for point in &mut chain {
-                            *point = Vector2::new(pen.x + point.x * pen.scale, pen.y + point.y * pen.scale);
-                        }
-                        strokes.push(chain);
-                    }
+                    // One-byte BigFont references (notably 0x8E and 0x8F)
+                    // and ordinary SHX subshapes execute in the same state.
+                    interpret_into(font, &shape.codes, depth + 1, pen, stack, strokes, current);
                 }
             }
             8 => {
                 let dx = disp(next(codes, &mut index)) * pen.scale;
                 let dy = disp(next(codes, &mut index)) * pen.scale;
-                move_pen(&mut pen, &mut current, dx, dy);
+                move_pen(pen, current, dx, dy);
             }
             9 => loop {
                 let dx = disp(next(codes, &mut index));
@@ -384,28 +406,28 @@ fn interpret(font: &ShapeFont, codes: &[i16], depth: u32) -> (Vec<Vec<Vector2>>,
                     break;
                 }
                 let scale = pen.scale;
-                move_pen(&mut pen, &mut current, dx * scale, dy * scale);
+                move_pen(pen, current, dx * scale, dy * scale);
             },
             10 => {
                 let radius = next(codes, &mut index) as f64 * pen.scale;
                 let spec = next(codes, &mut index);
-                draw_octant(&mut pen, &mut current, radius, spec);
+                draw_octant(pen, current, radius, spec);
             }
-            11 => draw_fractional_arc(&mut pen, &mut current, codes, &mut index),
-            12 => draw_bulge_arc(&mut pen, &mut current, codes, &mut index),
-            13 => draw_multiple_bulge_arcs(&mut pen, &mut current, codes, &mut index),
+            11 => draw_fractional_arc(pen, current, codes, &mut index),
+            12 => draw_bulge_arc(pen, current, codes, &mut index),
+            13 => draw_multiple_bulge_arcs(pen, current, codes, &mut index),
             14 => {
-                if !font.bigfont.map(|m| m.vertical_dual).unwrap_or(false) {
+                if !font.bigfont.map(|metrics| metrics.vertical_dual).unwrap_or(false) {
                     skip_command(codes, &mut index, font.bigfont);
                 }
-            },
+            }
             code if code >= 16 => {
                 let length = ((code as u16) >> 4) as f64 * pen.scale;
                 let direction = (code & 0x0F) as f64;
                 let angle = direction * std::f64::consts::PI / 8.0;
                 move_pen(
-                    &mut pen,
-                    &mut current,
+                    pen,
+                    current,
                     length * angle.cos(),
                     length * angle.sin(),
                 );
@@ -413,10 +435,7 @@ fn interpret(font: &ShapeFont, codes: &[i16], depth: u32) -> (Vec<Vec<Vector2>>,
             _ => {}
         }
     }
-    finish(&mut current, &mut strokes);
-    (strokes, pen.x)
 }
-
 fn move_pen(pen: &mut Pen, current: &mut Vec<Vector2>, dx: f64, dy: f64) {
     let start = Vector2::new(pen.x, pen.y);
     pen.x += dx;
@@ -597,24 +616,31 @@ mod tests {
         data.push(0x1a);
         let content_start = data.len();
         data.extend_from_slice(&8_u16.to_le_bytes()); // BigFont directory entry size
-        data.extend_from_slice(&2_u16.to_le_bytes()); // #0 + one glyph
+        data.extend_from_slice(&4_u16.to_le_bytes()); // #0, one glyph, two subroutines
         data.extend_from_slice(&1_u16.to_le_bytes()); // one GBK lead-byte range
         data.extend_from_slice(&[0xa1, 0x00, 0xfe, 0x00]); // A1-FE
         let directory_start = data.len();
-        data.resize(data.len() + 16, 0);
+        data.resize(data.len() + 32, 0);
 
         // BigFont #0 stores metadata, then NUL, then [cap height, mode, NUL].
-        let info = [b'G', b'B', b'K', b' ', b'F', b'O', b'N', b'T', 0, 64, 2, 0];
-        // Real gbcbig-style vertical-dual markers surround the stroke program.
+        let info = [b'G', b'B', b'K', b' ', b'F', b'O', b'N', b'T', 0, 0, 64, 2, 0];
+        // The CJK glyph name is its GBK code followed by NUL.
         let glyph = [
-            0xd6, 0xd0, 0, 7, 0x8e, 5, 2, 8, 12, 1, 8, 42, 5, 2, 8, 214, 5, 1, 8, 0,
+            0xd6, 0xd0, 0, 7, 0x8e, 5, 2, 8, 12, 62, 1, 8, 42, 5, 2, 8, 214, 5, 1, 8, 0,
             212, 2, 8, 21, 62, 1, 8, 0, 167, 2, 8, 22, 68, 1, 8, 253, 226, 2, 8, 2, 0,
             1, 8, 214, 251, 7, 0x8f, 0,
         ];
+        // gbcbig's shared subroutines have GBK descriptive names before NUL.
+        let sub_8e = [b'B', b'E', b'G', b'I', b'N', 0, 4, 9, 3, 102, 2, 14, 8, 222, 176, 2, 8, 0, 251, 0];
+        let sub_8f = [b'E', b'N', b'D', 0, 6, 2, 14, 8, 224, 224, 2, 8, 66, 5, 4, 102, 3, 9, 0];
         let info_offset = data.len();
         data.extend_from_slice(&info);
         let glyph_offset = data.len();
         data.extend_from_slice(&glyph);
+        let sub_8e_offset = data.len();
+        data.extend_from_slice(&sub_8e);
+        let sub_8f_offset = data.len();
+        data.extend_from_slice(&sub_8f);
 
         let mut write_entry = |slot: usize, code: u16, bytes: &[u8], offset: usize| {
             let at = directory_start + slot * 8;
@@ -624,17 +650,22 @@ mod tests {
         };
         write_entry(0, 0, &info, info_offset);
         write_entry(1, 0xd6d0, &glyph, glyph_offset);
+        write_entry(2, 0x8e, &sub_8e, sub_8e_offset);
+        write_entry(3, 0x8f, &sub_8f, sub_8f_offset);
 
         let font = parse_shx(&data).expect("valid indexed BigFont");
         assert!(font.contains_number(0xd6d0));
         assert_eq!(font.above(), 64.0);
         let metrics = font.bigfont.unwrap();
         assert!(metrics.vertical_dual);
-        assert!(metrics.extended, "dual-orientation BigFonts use the extended subshape width/height layout");
-        let (strokes, _) = font.glyph(0xd6d0);
+        assert!(metrics.extended);
+        assert_eq!(font.shapes[&0x8e].codes[0], 4, "subshape name must be stripped");
+        assert_eq!(font.shapes[&0x8f].codes[0], 6, "subshape name must be stripped");
+        let (strokes, advance) = font.glyph(0xd6d0);
         assert!(!strokes.is_empty(), "gbcbig glyph bytecode should produce vector strokes");
         assert!(strokes.iter().all(|stroke| stroke.len() >= 2));
-        assert_eq!(content_start + 6 + 16, info_offset);
+        assert!(advance.is_finite());
+        assert_eq!(content_start + 6 + 32, info_offset);
     }
 
     #[test]

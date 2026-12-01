@@ -512,19 +512,36 @@
 
       const pickTolerance = () => 4 * canvasPixelScale();
       let hoverSerial = 0;
+      let hoverFrame = 0;
+      let pendingHoverPoint = null;
 
+      const cancelHover = () => {
+        hoverSerial++;
+        pendingHoverPoint = null;
+        if (hoverFrame) cancelAnimationFrame(hoverFrame);
+        hoverFrame = 0;
+      };
       const hoverEntity = (point) => {
         if (!viewer) return;
-        const serial = ++hoverSerial;
-        let handle = null;
-        try {
-          handle = viewer.pick_at(point.x, point.y, pickTolerance());
-        } catch (error) {
-          console.error(error);
-        }
-        if (serial !== hoverSerial) return;
-        canvas.style.cursor = handle ? "pointer" : "default";
-        canvas.title = handle ? `Entity ${handle}` : "";
+        pendingHoverPoint = point;
+        if (hoverFrame) return;
+        const serial = hoverSerial;
+        hoverFrame = requestAnimationFrame(() => {
+          hoverFrame = 0;
+          const target = viewer;
+          const current = pendingHoverPoint;
+          pendingHoverPoint = null;
+          if (!target || !current || serial !== hoverSerial) return;
+          let handle = null;
+          try {
+            handle = target.pick_at(current.x, current.y, pickTolerance());
+          } catch (error) {
+            console.error(error);
+          }
+          if (serial !== hoverSerial || target !== viewer) return;
+          canvas.style.cursor = handle ? "pointer" : "default";
+          canvas.title = handle ? `实体 ${handle}` : "";
+        });
       };
 
       const selectEntity = (event) => {
@@ -613,7 +630,7 @@
       canvas.addEventListener("pointercancel", (event) => endDrag(event, false));
       canvas.addEventListener("pointerleave", () => {
         if (drag) return;
-        hoverSerial++;
+        cancelHover();
         canvas.style.cursor = measuring ? "crosshair" : "default";
         canvas.title = "";
       });
@@ -624,6 +641,7 @@
 
       layoutInput.addEventListener("change", () => {
         cancelPendingCameraInput();
+        cancelHover();
         measuring = null;
         measureAnnotations = [];
         measurePoints = [];
@@ -707,6 +725,7 @@
         loadSerial++;
         if (activeFileReader && activeFileReader.readyState === FileReader.LOADING) activeFileReader.abort();
         cancelPendingCameraInput();
+        cancelHover();
         drawing = file;
         disposeViewer(viewer);
         viewer = null;

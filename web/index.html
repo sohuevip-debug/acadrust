@@ -117,8 +117,10 @@
       };
 
       // Resolve referenced SHX files silently from the cad-data font index.
-      const fontIndexUrl = "https://raw.githubusercontent.com/mlightcad/cad-data/main/fonts/fonts.json";
-      const fontBaseUrl = "https://raw.githubusercontent.com/mlightcad/cad-data/main/fonts/";
+      // Keep font loading local so drawings remain readable without network access.
+      // Assets are supplied in web/fonts/ (local workspace: cadviewer/web/fonts).
+      const fontIndexUrl = "./fonts/fonts.json";
+      const fontBaseUrl = "./fonts/";
       let fontIndexPromise = null;
       const basename = (value) => String(value || "").replaceAll("\\", "/").split("/").pop().toLowerCase();
       const fontKey = (value) => basename(value)

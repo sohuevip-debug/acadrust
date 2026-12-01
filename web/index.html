@@ -165,7 +165,7 @@
         for (let i = 0; i + 4 < styles.length; i += 5) {
           for (const name of [styles[i + 1], styles[i + 2], styles[i + 3]]) {
             const file = basename(name);
-            if (file && (!file.includes(".") || /\.(shx|shp)$/i.test(file))) requested.add(file);
+            if (file && (!file.includes(".") || /\.(shx|shp|ttf|ttc|otf)$/i.test(file))) requested.add(file);
           }
         }
         try {

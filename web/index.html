@@ -385,7 +385,9 @@
         const serial = ++loadSerial;
         const preferredLayout = layoutInput.value || "Model";
         setControlsEnabled(false);
-        setStatus(`正在打开 ${drawing.name}…`);
+        const sizeMb = drawing.size / (1024 * 1024);
+        const sizeLabel = sizeMb >= 1 ? `${sizeMb.toFixed(1)} MB` : `${Math.max(1, Math.round(drawing.size / 1024))} KB`;
+        setStatus(`准备打开 ${drawing.name}（${sizeLabel}）…`);
         try {
           const extension = drawing.name.split(".").pop()?.toLowerCase();
           if (!["dwg", "dxf"].includes(extension)) throw new Error("目前仅支持 DWG / DXF 二维图纸");

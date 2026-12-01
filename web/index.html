@@ -68,6 +68,7 @@
       <button class="tool-button" id="open-drawing" type="button" title="打开 DWG / DXF"><span class="tool-icon">▱</span><span>打开</span></button>
       <button class="tool-button" id="mode-2d" type="button" title="切换到俯视二维视图"><span class="tool-icon">▦</span><span>二维</span></button>
       <button class="tool-button" id="mode-3d" type="button" title="切换到等轴测三维视图"><span class="tool-icon">◇</span><span>三维</span></button>
+      <button class="tool-button" id="measure" type="button" disabled title="依次点击两个点测量距离"><span class="tool-icon">⌁</span><span>测量</span></button>
       <button class="tool-button" id="fit" type="button" disabled title="全图显示"><span class="tool-icon">⛶</span><span>全图</span></button>
       <button class="tool-button" id="rotate-left" type="button" disabled title="向左旋转"><span class="tool-icon">↶</span><span>左旋</span></button>
       <button class="tool-button" id="rotate-right" type="button" disabled title="向右旋转"><span class="tool-icon">↷</span><span>右旋</span></button>
@@ -92,6 +93,7 @@
       const styleInput = document.querySelector("#visual-style");
       const layoutInput = document.querySelector("#layout");
       const fitButton = document.querySelector("#fit");
+      const measureButton = document.querySelector("#measure");
       const rotateLeft = document.querySelector("#rotate-left");
       const rotateRight = document.querySelector("#rotate-right");
       const status = document.querySelector("#status");
@@ -111,6 +113,8 @@
       let resizeFrame = 0;
       let navAnim = 0;
       let drag = null;
+      let measuring = false;
+      let measurePoints = [];
 
       const setStatus = (message) => { status.textContent = message; };
 
@@ -263,6 +267,8 @@
         styleInput.disabled = !enabled;
         layoutInput.disabled = !enabled || layoutInput.options.length < 2;
         fitButton.disabled = !enabled;
+        measureButton.disabled = !enabled;
+        if (!enabled) { measuring = false; measurePoints = []; measureButton.classList.remove("active"); }
         rotateLeft.disabled = !enabled;
         rotateRight.disabled = !enabled;
         mode2dButton.disabled = !enabled;
@@ -423,6 +429,26 @@
       const selectEntity = (event) => {
         if (!viewer) return;
         const point = canvasPoint(event);
+        if (measuring) {
+          try {
+            const world = viewer.screen_to_view_plane(point.x, point.y);
+            if (!Array.isArray(world) || world.length < 3) throw new Error("坐标转换失败");
+            measurePoints.push(world);
+            if (measurePoints.length === 1) {
+              setStatus("已选第一个测量点，请点击第二个点");
+              return;
+            }
+            const [a, b] = measurePoints;
+            const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
+            const distance = Math.hypot(dx, dy, dz);
+            setStatus(`距离：${distance.toFixed(4)} 图形单位（视平面测量）`);
+            measurePoints = [];
+          } catch (error) {
+            console.error(error);
+            setStatus(`测量失败：${error}`);
+          }
+          return;
+        }
         let handle = null;
         try {
           handle = viewer.select_at(point.x, point.y, pickTolerance());
@@ -511,10 +537,22 @@
         if (drawing) setStatus(`${drawing.name} rendered in ${styleInput.options[styleInput.selectedIndex].text}`);
       });
       addEventListener("keydown", (event) => {
-        if (event.key !== "Escape" || !viewer) return;
+        if (event.key !== "Escape") return;
+        if (measuring) {
+          measuring = false; measurePoints = []; measureButton.classList.remove("active"); canvas.style.cursor = "default";
+          setStatus("已退出测量"); return;
+        }
+        if (!viewer) return;
         if (withViewer((active) => active.clear_selection())) { refreshProperties(); setStatus("Selection cleared"); }
       });
       openDrawingButton.addEventListener("click", () => fileInput.click());
+      measureButton.addEventListener("click", () => {
+        measuring = !measuring;
+        measurePoints = [];
+        measureButton.classList.toggle("active", measuring);
+        canvas.style.cursor = measuring ? "crosshair" : "default";
+        setStatus(measuring ? "距离测量：依次点击两个点，按 Esc 退出" : "已退出测量");
+      });
       mode2dButton.addEventListener("click", () => {
         stopGizmoAnim();
         if (withViewer((active) => active.set_view_direction(0, 0, 1))) {

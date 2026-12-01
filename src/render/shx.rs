@@ -16,6 +16,8 @@ pub(crate) struct ShapeFont {
     shapes: HashMap<u16, ShapeDef>,
     names: HashMap<String, u16>,
     bigfont: Option<BigFontMetrics>,
+    /// Unicode SHX uses 16-bit shape numbers for subshape references.
+    unicode: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -162,6 +164,7 @@ fn parse_shp(text: &str) -> Option<ShapeFont> {
         shapes,
         names,
         bigfont: None,
+        unicode: false,
     })
 }
 
@@ -176,7 +179,8 @@ pub(super) fn parse_shx(data: &[u8]) -> Option<ShapeFont> {
     let end = data.iter().position(|byte| *byte == 0x1A)?;
     let header = std::str::from_utf8(&data[..end]).ok()?.to_ascii_lowercase();
     if header.contains("bigfont") { return parse_bigfont(data, end + 1); }
-    if !header.contains("shapes") && !header.contains("unifont") { return None; }
+    let unicode = header.contains("unifont");
+    if !header.contains("shapes") && !unicode { return None; }
     let rest = &data[end + 1..];
     if rest.len() < 2 {
         return None;
@@ -229,7 +233,7 @@ pub(super) fn parse_shx(data: &[u8]) -> Option<ShapeFont> {
         .and_then(|shape| shape.codes.first().copied())
         .unwrap_or(1)
         .max(1) as f64;
-    Some(ShapeFont { above, shapes, names, bigfont: None })
+    Some(ShapeFont { above, shapes, names, bigfont: None, unicode })
 }
 
 fn parse_bigfont(data: &[u8], content_start: usize) -> Option<ShapeFont> {
@@ -269,7 +273,7 @@ fn parse_bigfont(data: &[u8], content_start: usize) -> Option<ShapeFont> {
     if shapes.is_empty() { return None; }
     let metrics = parse_bigfont_metrics(shapes.get(&0).map(|s| s.codes.as_slice()).unwrap_or(&[]));
     let above = metrics.map(|m| m.base_up).unwrap_or(1.0).max(1.0);
-    Some(ShapeFont { above, shapes, names: HashMap::new(), bigfont: metrics })
+    Some(ShapeFont { above, shapes, names: HashMap::new(), bigfont: metrics, unicode: false })
 }
 
 fn read_u16(data: &[u8], cursor: &mut usize) -> Option<u16> {
@@ -411,10 +415,18 @@ fn interpret_into(
                             }
                         }
                     }
-                } else if let Some(shape) = font.shapes.get(&(first as u16)) {
-                    // One-byte BigFont references (notably 0x8E and 0x8F)
-                    // and ordinary SHX subshapes execute in the same state.
-                    interpret_into(font, &shape.codes, depth + 1, vertical_text, pen, stack, strokes, current);
+                } else {
+                    let number = if font.unicode {
+                        let second = next(codes, &mut index) as u8;
+                        u16::from_le_bytes([first, second])
+                    } else {
+                        first as u16
+                    };
+                    if let Some(shape) = font.shapes.get(&number) {
+                        // SHX subshapes execute in the caller's state, so pen
+                        // position, draw mode, scale and stack remain shared.
+                        interpret_into(font, &shape.codes, depth + 1, vertical_text, pen, stack, strokes, current);
+                    }
                 }
             }
             8 => {
@@ -445,7 +457,7 @@ fn interpret_into(
                 // text-style orientation, not merely on the font capability.
                 let honored = font.bigfont.map(|metrics| metrics.vertical_dual).unwrap_or(true);
                 if honored && !vertical_text {
-                    skip_command(codes, &mut index, font.bigfont);
+                    skip_command(codes, &mut index, font.bigfont, font.unicode);
                 }
             }
             code if code >= 16 => {
@@ -584,7 +596,12 @@ fn draw_bulge_segment(pen: &mut Pen, current: &mut Vec<Vector2>, dx: f64, dy: f6
     pen.y = end.y;
 }
 
-fn skip_command(codes: &[i16], index: &mut usize, bigfont: Option<BigFontMetrics>) {
+fn skip_command(
+    codes: &[i16],
+    index: &mut usize,
+    bigfont: Option<BigFontMetrics>,
+    unicode: bool,
+) {
     let Some(code) = codes.get(*index).copied() else {
         return;
     };
@@ -603,8 +620,10 @@ fn skip_command(codes: &[i16], index: &mut usize, bigfont: Option<BigFontMetrics
                     // the shared 0x8E/0x8F routines.
                     0
                 }
-            } else {
+            } else if unicode {
                 1
+            } else {
+                0
             }
         }
         8 | 10 => 2,
@@ -740,6 +759,7 @@ mod tests {
                 vertical: true,
                 vertical_dual: true,
             }),
+            unicode: false,
         };
         let (strokes, _) = font.glyph(0x4e2d);
         assert_eq!(strokes.len(), 1);
@@ -779,6 +799,7 @@ mod tests {
                 vertical: false,
                 vertical_dual: false,
             }),
+            unicode: false,
         };
         let (strokes, _) = font.glyph(0x4e2d);
         assert_eq!(strokes.len(), 1);
@@ -802,6 +823,32 @@ mod tests {
         assert!(metrics.vertical_dual);
         assert_eq!(metrics.height, 64.0);
         assert_eq!(metrics.width, 32.0);
+    }
+
+    #[test]
+    fn unicode_shx_reads_two_byte_subshape_numbers() {
+        let mut data = b"AutoCAD-86 unifont 1.0\r\n".to_vec();
+        data.push(0x1a);
+        data.extend_from_slice(&3_u16.to_le_bytes());
+        // Shape 0 contains the font name.
+        data.extend_from_slice(&0_u16.to_le_bytes());
+        data.extend_from_slice(&5_u16.to_le_bytes());
+        data.extend_from_slice(b"UFNT\0");
+        // 'A' calls shape 0x1234 using a two-byte little-endian shape number.
+        data.extend_from_slice(&65_u16.to_le_bytes());
+        data.extend_from_slice(&6_u16.to_le_bytes());
+        data.extend_from_slice(&[b'A', 0, 7, 0x34, 0x12, 0]);
+        // The referenced subshape draws a five-unit horizontal stroke.
+        data.extend_from_slice(&0x1234_u16.to_le_bytes());
+        data.extend_from_slice(&10_u16.to_le_bytes());
+        data.extend_from_slice(&[b'S', b'U', b'B', 0, 1, 8, 5, 0, 2, 0]);
+
+        let font = parse_shx(&data).expect("valid Unicode SHX records");
+        assert!(font.unicode);
+        let (strokes, _) = font.glyph_for_char('A');
+        assert_eq!(strokes.len(), 1);
+        assert_eq!(strokes[0].first().copied(), Some(Vector2::new(0.0, 0.0)));
+        assert_eq!(strokes[0].last().copied(), Some(Vector2::new(5.0, 0.0)));
     }
 
     #[test]

@@ -168,7 +168,12 @@ export class CadFontLoader {
 
     // Register the complete font set before compiling the first visible frame.
     if (loaded) viewer.apply_font_resources();
-    return { loaded, missing, failed };
+    const resources = viewer.font_resource_report();
+    const parsed = [];
+    for (let i = 0; i + 4 < resources.length; i += 5) {
+      parsed.push({ name: resources[i], bytes: Number(resources[i + 1]), shapes: Number(resources[i + 2]), sampleHits: Number(resources[i + 3]), status: resources[i + 4] });
+    }
+    return { loaded, missing, failed, parsed };
   }
 }
 

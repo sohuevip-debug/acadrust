@@ -39,6 +39,23 @@ pub(crate) fn place_label_with_big_font(
     encoding: &'static encoding_rs::Encoding,
     label: &GlyphLabel<'_>,
 ) -> Vec<Vec<Vector3>> {
+    let big_fonts: Vec<(&ShapeFont, &'static encoding_rs::Encoding)> =
+        big.into_iter().map(|font| (font, encoding)).collect();
+    place_label_with_big_fonts(primary, &big_fonts, fallback, label)
+}
+
+/// Place a label using the primary SHX plus an ordered list of BIGFONT faces.
+///
+/// This follows MTextRenderer's loaded-BIGFONT lookup policy: use the
+/// style-configured face first, then other loaded CJK BIGFONT faces. Each face
+/// is encoded with its own code page and normalized to the primary face's
+/// cap-height before placement.
+pub(crate) fn place_label_with_big_fonts(
+    primary: &ShapeFont,
+    big_fonts: &[(&ShapeFont, &'static encoding_rs::Encoding)],
+    fallback: &ShapeFont,
+    label: &GlyphLabel<'_>,
+) -> Vec<Vec<Vector3>> {
     place_label_with_glyph(
         label,
         primary.above(),
@@ -50,16 +67,16 @@ pub(crate) fn place_label_with_big_font(
                 return fallback.glyph_for_char(ch);
             }
             let character = ch.to_string();
-            let encoded = encoding.encode(&character).0;
-            if encoded.len() == 2 {
-                let number = u16::from_be_bytes([encoded[0], encoded[1]]);
-                if let Some(font) = big.filter(|font| font.contains_number(number)) {
-                    return normalized_glyph(font, number, primary.above());
+            for (font, encoding) in big_fonts {
+                let encoded = encoding.encode(&character).0;
+                if encoded.len() == 2 {
+                    let number = u16::from_be_bytes([encoded[0], encoded[1]]);
+                    if font.contains_number(number) {
+                        return normalized_glyph(font, number, primary.above());
+                    }
                 }
             }
-            // A missing or unavailable Big Font must remain visible. Keep the
-            // conventional SHX question-mark glyph rather than silently
-            // dropping the character; it is still vector stroke geometry.
+            // Keep unsupported text visible using the conventional SHX '?'.
             normalized_glyph(fallback, b'?' as u16, primary.above())
         },
         |number| primary.glyph(number),

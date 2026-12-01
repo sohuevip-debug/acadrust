@@ -2235,6 +2235,13 @@ impl Compiler<'_> {
             }
             FaceFont::ShapeWithBig { primary, big, fallback, encoding } => {
                 let advance = text.value.chars().map(|ch| {
+                    if ch.is_ascii() {
+                        return if primary.contains_number(ch as u16) {
+                            primary.glyph_for_char(ch).1
+                        } else {
+                            fallback.glyph_for_char(ch).1 * primary.above() / fallback.above()
+                        };
+                    }
                     let bytes = encoding.encode(&ch.to_string()).0;
                     if bytes.len() == 2 {
                         let number = u16::from_be_bytes([bytes[0], bytes[1]]);
@@ -2242,11 +2249,10 @@ impl Compiler<'_> {
                             return glyph.glyph(number).1 * primary.above() / glyph.above();
                         }
                     }
-                    if ch.is_ascii() {
-                        primary.glyph_for_char(ch).1
-                    } else {
-                        fallback.glyph_for_char('?').1 * primary.above() / fallback.above()
-                    }
+                    // Match the visual Big Font path: missing CJK glyphs keep
+                    // a stable ideograph-width advance but are never rendered
+                    // as a Western question mark.
+                    primary.above() * 0.6
                 }).sum::<f64>();
                 advance * height / primary.above() * width_factor
             }

@@ -1,30 +1,5 @@
 use super::*;
 
-/// Wraps one paragraph at `width` using an average character width.
-pub(super) fn wrap_paragraph(text: &str, width: f64, char_width: f64) -> Vec<String> {
-    if width <= 0.0 || char_width <= 0.0 {
-        return vec![text.to_string()];
-    }
-    let max_chars = ((width / char_width).floor() as usize).max(1);
-    let mut lines = Vec::new();
-    let mut line = String::new();
-    for word in text.split(' ') {
-        let candidate = if line.is_empty() {
-            word.to_string()
-        } else {
-            format!("{line} {word}")
-        };
-        if candidate.chars().count() > max_chars && !line.is_empty() {
-            lines.push(std::mem::take(&mut line));
-            line = word.to_string();
-        } else {
-            line = candidate;
-        }
-    }
-    lines.push(line);
-    lines
-}
-
 pub(super) fn mtext_axes(mtext: &MText) -> (Vector3, Vector3) {
     let normal = if mtext.normal.length_squared() > 1e-20 {
         mtext.normal.normalize()
@@ -79,12 +54,11 @@ pub(super) fn explode_mtext(mtext: &MText) -> Vec<EntityType> {
     } else {
         1.0
     };
-    // average character width of typical CAD fonts
-    let char_width = height * 0.6;
-    let lines: Vec<String> = plain
-        .split('\n')
-        .flat_map(|paragraph| wrap_paragraph(paragraph, mtext.rectangle_width, char_width))
-        .collect();
+    // Preserve only explicit paragraph breaks here. Approximate character
+    // widths cannot reliably wrap SHX/BigFont text (especially mixed CJK and
+    // Latin runs); Compiler::layout_mtext_parts performs the final wrap after
+    // resolving the actual face and measuring each glyph's advance.
+    let lines: Vec<String> = plain.split('\n').map(str::to_string).collect();
     let factor = if mtext.line_spacing_factor > 0.0 {
         mtext.line_spacing_factor
     } else {

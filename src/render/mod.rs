@@ -49,6 +49,11 @@ pub use scene::{
     Style,
 };
 pub use stroke_font::{acadrust_shp, acadrust_shx};
+
+/// Parse a SHX/SHP font and count how many encoded sample characters it contains.
+pub fn inspect_shx_font(bytes: &[u8], encoding: &str, sample_text: &str) -> Option<(usize, usize)> {
+    shx::inspect_shape_font(bytes, encoding, sample_text)
+}
 pub use visual_style::{
     EdgeMode, FaceColorMode, FaceShading, LightingModel, ResolvedVisualStyle, StandardVisualStyle,
     VisualStyleRequest,

@@ -11,7 +11,7 @@
  */
 
 const DEFAULT_SHX_FONTS = ["simplex.shx", "gbcbig.shx", "hztxt.shx", "hztxt2.shx"];
-const FONT_EXTENSIONS = /\.(shx|shp|ttf|ttc|otf)$/i;
+const FONT_EXTENSIONS = /\.(shx|shp)$/i;
 
 function basename(value) {
   return String(value || "")
@@ -31,10 +31,10 @@ function fontKey(value) {
 
 function styleFontNames(flatStyles) {
   const names = new Set(DEFAULT_SHX_FONTS);
-  // text_style_info records are [styleName, fontFile, trueTypeFont,
-  // bigFontFile, isShapeFile]. Keep this in sync with Viewer.text_style_info.
+  // text_style_info records are [styleName, fontFile, bigFontFile,
+  // trueTypeFont, isShapeFile]. This loader intentionally handles SHX only.
   for (let i = 0; i + 4 < flatStyles.length; i += 5) {
-    for (const value of [flatStyles[i + 1], flatStyles[i + 2], flatStyles[i + 3]]) {
+    for (const value of [flatStyles[i + 1], flatStyles[i + 2]]) {
       const file = basename(value);
       if (file && (!file.includes(".") || FONT_EXTENSIONS.test(file))) {
         names.add(file);

@@ -20,8 +20,13 @@ pub(crate) struct ShapeFont {
 
 #[derive(Clone, Copy, Debug)]
 struct BigFontMetrics {
-    height: f64, width: f64, base_up: f64, base_down: f64,
-    extended: bool, vertical: bool, vertical_dual: bool,
+    height: f64,
+    width: f64,
+    base_up: f64,
+    base_down: f64,
+    extended: bool,
+    vertical: bool,
+    vertical_dual: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -246,14 +251,14 @@ fn parse_bigfont(data: &[u8], content_start: usize) -> Option<ShapeFont> {
 }
 
 fn read_u16(data: &[u8], cursor: &mut usize) -> Option<u16> {
-    let end = cursor.checked_add(2)?;
+    let end = (*cursor).checked_add(2)?;
     let bytes = data.get(*cursor..end)?;
     *cursor = end;
     Some(u16::from_le_bytes([bytes[0], bytes[1]]))
 }
 
 fn read_u32(data: &[u8], cursor: &mut usize) -> Option<u32> {
-    let end = cursor.checked_add(4)?;
+    let end = (*cursor).checked_add(4)?;
     let bytes = data.get(*cursor..end)?;
     *cursor = end;
     Some(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))

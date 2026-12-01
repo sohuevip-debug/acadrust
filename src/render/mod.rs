@@ -39,8 +39,7 @@ mod text_draw;
 mod visual_style;
 
 pub use compile::{glyph_run_strokes, FALLBACK_KINDS};
-#[cfg(feature = "export")]
-pub(crate) use compile::kind_of as entity_kind;
+pub use compile::kind_of as entity_kind;
 #[cfg(feature = "gpu")]
 pub use gpu::{
     render_rgba, render_rgba_with, RenderError, Renderer, RendererConfig, RgbaImage, HIGHLIGHT_RGB,

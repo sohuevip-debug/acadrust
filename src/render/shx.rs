@@ -687,7 +687,13 @@ mod tests {
         };
         let mut fractional_stroke = Vec::new();
         // Radius = 1*256 + 0. Sweep from 45 to 90 degrees.
-        draw_fractional_arc(&mut fractional, &mut fractional_stroke, &[0, 0, 1, 0, 0x11], &mut 0);
+        let mut index = 0;
+        draw_fractional_arc(
+            &mut fractional,
+            &mut fractional_stroke,
+            &[0, 0, 1, 0, 0x11],
+            &mut index,
+        );
         assert!(fractional.x.abs() < 1e-6);
         assert!((fractional.y - 256.0).abs() < 1e-6);
     }

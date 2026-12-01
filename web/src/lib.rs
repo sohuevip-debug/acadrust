@@ -366,6 +366,8 @@ impl Viewer {
         let requested_stem = requested_path.file_stem()
             .map(|value| value.to_string_lossy().to_ascii_lowercase())
             .unwrap_or_else(|| requested_file.clone());
+        let requested_extension = requested_path.extension()
+            .map(|value| value.to_string_lossy().to_ascii_lowercase());
         self.options.font_files.iter().any(|(name, _)| {
             let path = std::path::Path::new(name);
             let file = path.file_name()
@@ -374,7 +376,18 @@ impl Viewer {
             let stem = path.file_stem()
                 .map(|value| value.to_string_lossy().to_ascii_lowercase())
                 .unwrap_or_else(|| file.clone());
-            file == requested_file || stem == requested_stem
+            match requested_extension.as_deref() {
+                Some("shx" | "shp") => {
+                    file == requested_file
+                        || (stem == requested_stem
+                            && path.extension().is_some_and(|ext| {
+                                matches!(ext.to_string_lossy().to_ascii_lowercase().as_str(), "shx" | "shp")
+                            }))
+                }
+                Some("ttf" | "ttc" | "otf") => file == requested_file,
+                Some(_) => file == requested_file,
+                None => stem == requested_stem,
+            }
         })
     }
 

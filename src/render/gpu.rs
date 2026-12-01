@@ -497,7 +497,7 @@ impl Renderer {
     }
 
     fn is_selected(&self, source: &EntityRef) -> bool {
-        self.selection.contains(&source.selection_handle())
+        self.selection.iter().any(|handle| source.selected_by(*handle))
     }
 
     pub fn resize(&mut self, device: &wgpu::Device, width: u32, height: u32) {

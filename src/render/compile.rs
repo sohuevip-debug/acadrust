@@ -2094,7 +2094,12 @@ impl Compiler<'_> {
         };
         let y_axis = normal.cross(&x_axis).normalize();
         let wrap_width = mtext.rectangle_width;
-        let line_spacing = mtext.height.abs()
+        let base_height = if mtext.height.abs() > 1e-12 {
+            mtext.height.abs()
+        } else {
+            1.0
+        };
+        let line_spacing = base_height
             * 5.0 / 3.0
             * if mtext.line_spacing_factor > 0.0 {
                 mtext.line_spacing_factor

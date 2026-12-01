@@ -337,40 +337,36 @@
       const renderCurrent = async () => {
         if (!drawing) return;
         const serial = ++loadSerial;
-        const selectedFont = fontInput.files?.[0] ?? null;
+        const selectedFonts = Array.from(fontInput.files ?? []);
         const preferredLayout = layoutInput.value || "Model";
         setControlsEnabled(false);
         setStatus(`Loading ${drawing.name}...`);
         try {
           const bytes = new Uint8Array(await drawing.arrayBuffer());
-          let nextViewer;
-          if (selectedFont) {
-            nextViewer = await create_viewer_from_file_with_font(
-              canvas,
-              bytes,
-              drawing.name,
-              selectedFont.name,
-              new Uint8Array(await selectedFont.arrayBuffer()),
-            );
-          } else {
-            nextViewer = await create_viewer_from_file(canvas, bytes, drawing.name);
-          }
+          const nextViewer = await create_viewer_from_file(canvas, bytes, drawing.name);
           if (serial !== loadSerial) return;
+          for (const fontFile of selectedFonts) {
+            nextViewer.load_font_file(fontFile.name, new Uint8Array(await fontFile.arrayBuffer()));
+            if (serial !== loadSerial) return;
+          }
           const layout = populateLayouts(nextViewer.layout_names(), preferredLayout);
           if (layout === "Model") nextViewer.render();
           else nextViewer.set_layout(layout);
           viewer = nextViewer;
           refreshLayers();
           refreshProperties();
+          refreshFonts();
           setControlsEnabled(true);
           drawGizmo();
-          setStatus(`${drawing.name} rendered${layout === "Model" ? "" : ` on ${layout}`}${selectedFont ? ` with ${selectedFont.name}` : " with the built-in Acadrust font"}`);
+          const fontSummary = selectedFonts.length ? `；已加载字体：${selectedFonts.map((file) => file.name).join(", ")}` : "；未上传字体时，缺失字体使用内置回退";
+          setStatus(`${drawing.name} 已加载${layout === "Model" ? "" : `（布局 ${layout}）`}${fontSummary}`);
         } catch (error) {
           if (serial === loadSerial) {
             console.error(error);
             viewer = null;
             refreshLayers();
             refreshProperties();
+            refreshFonts();
             resetLayouts();
             setControlsEnabled(false);
             drawGizmo();
@@ -520,13 +516,17 @@
         viewer = null;
         refreshLayers();
         refreshProperties();
+        refreshFonts();
         stopGizmoAnim();
         resetLayouts();
         setControlsEnabled(false);
         drawGizmo();
         renderCurrent();
       });
-      fontInput.addEventListener("change", renderCurrent);
+      fontInput.addEventListener("change", () => {
+        if (drawing) renderCurrent();
+        else setStatus("先打开 DWG/DXF，再选择字体文件");
+      });
       addEventListener("resize", scheduleResize);
 
       const navPoint = (event) => {

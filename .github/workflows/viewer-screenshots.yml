@@ -33,7 +33,7 @@ jobs:
           node-version: 22
       - name: Install headless browser
         run: |
-          npm install --no-save playwright
+          npm install --no-save playwright pngjs
           npx playwright install --with-deps chromium
       - name: Open drawings and capture fit / zoom screenshots
         run: |

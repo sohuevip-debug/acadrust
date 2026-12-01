@@ -341,6 +341,7 @@
         }
         canvas.width = width; canvas.height = height;
         measureOverlay.width = width; measureOverlay.height = height;
+        measureAnnotations = []; measurePoints = []; drawMeasurements();
         if (viewer) {
           try {
             viewer.resize(width, height);
@@ -550,6 +551,7 @@
       });
 
       layoutInput.addEventListener("change", () => {
+        measureAnnotations=[]; measurePoints=[]; drawMeasurements();
         const name = layoutInput.value;
         stopGizmoAnim();
         setStatus(`Switching to ${name}...`);
@@ -594,9 +596,9 @@
       document.querySelector("#toggle-layers").addEventListener("click", () => layersPanel.classList.toggle("open"));
       document.querySelector("#toggle-properties").addEventListener("click", () => propertiesPanel.classList.toggle("open"));
       document.querySelector("#toggle-view-options").addEventListener("click", () => viewOptions.classList.toggle("open"));
-      fitButton.addEventListener("click", () => { stopGizmoAnim(); withViewer((active) => active.fit()); drawGizmo(); });
-      rotateLeft.addEventListener("click", () => { stopGizmoAnim(); withViewer((active) => active.roll(-Math.PI / 12)); drawGizmo(); });
-      rotateRight.addEventListener("click", () => { stopGizmoAnim(); withViewer((active) => active.roll(Math.PI / 12)); drawGizmo(); });
+      fitButton.addEventListener("click", () => { stopGizmoAnim(); measureAnnotations=[]; measurePoints=[]; drawMeasurements(); withViewer((active) => active.fit()); drawGizmo(); });
+      rotateLeft.addEventListener("click", () => { stopGizmoAnim(); measureAnnotations=[]; measurePoints=[]; drawMeasurements(); withViewer((active) => active.roll(-Math.PI / 12)); drawGizmo(); });
+      rotateRight.addEventListener("click", () => { stopGizmoAnim(); measureAnnotations=[]; measurePoints=[]; drawMeasurements(); withViewer((active) => active.roll(Math.PI / 12)); drawGizmo(); });
       fileInput.addEventListener("change", () => {
         drawing = fileInput.files?.[0] ?? null;
         viewer = null;

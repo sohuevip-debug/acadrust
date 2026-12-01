@@ -41,7 +41,6 @@
   <body>
     <header>
       <label>DWG/DXF <input id="file" type="file" accept=".dwg,.dxf"></label>
-      <label>字体文件 <input id="font" type="file" accept=".shx,.shp,.ttf,.ttc,.otf" multiple></label>
       <label>Visual style
         <select id="visual-style" disabled>
           <option value="ActiveViewport">Active viewport</option>
@@ -69,7 +68,7 @@
       <button id="fit" type="button" disabled title="Fit drawing to the viewport">Fit</button>
       <button id="rotate-left" type="button" disabled title="Roll counter-clockwise">Roll left</button>
       <button id="rotate-right" type="button" disabled title="Roll clockwise">Roll right</button>
-      <span id="status">Choose a drawing. Left click selects, scroll zooms, middle mouse pans, right mouse orbits, Escape clears. Text uses matching uploaded SHX/SHP/TTF fonts when available; otherwise the viewer uses its built-in stroke fallback.</span>
+      <span id="status">Choose a drawing. Left click selects, scroll zooms, middle mouse pans, right mouse orbits, Escape clears. Fonts are resolved automatically; unavailable fonts fall back to simplex SHX.</span>
     </header>
     <aside id="layers"><h2>图层</h2><div id="layer-list">加载图纸后显示图层</div><section id="font-status"><h3>文字样式 / 字体</h3><div id="font-list">加载图纸后检查字体</div></section></aside>
     <aside id="properties"><h2>实体属性</h2><div id="property-list">选择实体后显示属性</div></aside>
@@ -91,7 +90,6 @@
 
       const canvas = document.querySelector("#canvas");
       const fileInput = document.querySelector("#file");
-      const fontInput = document.querySelector("#font");
       const styleInput = document.querySelector("#visual-style");
       const layoutInput = document.querySelector("#layout");
       const fitButton = document.querySelector("#fit");
@@ -99,7 +97,6 @@
       const rotateRight = document.querySelector("#rotate-right");
       const status = document.querySelector("#status");
       const layerList = document.querySelector("#layer-list");
-      const fontList = document.querySelector("#font-list");
       const propertyList = document.querySelector("#property-list");
       const navCanvas = document.querySelector("#viewcube canvas");
       let drawing = null;
@@ -111,64 +108,6 @@
       let drag = null;
 
       const setStatus = (message) => { status.textContent = message; };
-
-      const refreshFonts = () => {
-        if (!viewer) {
-          fontList.textContent = "加载图纸后检查字体";
-          return;
-        }
-        const styles = viewer.text_style_info();
-        const missing = new Set(viewer.missing_fonts().map((name) => name.toLowerCase()));
-        const fragment = document.createDocumentFragment();
-        for (let i = 0; i + 4 < styles.length; i += 5) {
-          const [styleName, primary, big, trueType, shape] = styles.slice(i, i + 5);
-          const row = document.createElement("div");
-          row.className = "font-row";
-          const title = document.createElement("strong");
-          title.textContent = styleName;
-          const details = document.createElement("small");
-          details.textContent = [
-            primary ? `主字体：${primary}` : "",
-            big ? `大字体：${big}` : "",
-            trueType ? `TrueType：${trueType}` : "",
-            shape === "true" ? "SHAPE 样式" : "",
-          ].filter(Boolean).join(" · ") || "未指定外部字体";
-          row.append(title, details);
-          const wanted = [primary, big, trueType].filter(Boolean);
-          const unresolved = wanted.filter((name) => {
-            const base = name.split(/[\\/]/).pop().toLowerCase();
-            const builtInTextFallback = base === "txt";
-            return missing.has(base) || (!builtInTextFallback && !viewer.has_uploaded_font(name));
-          });
-          if (unresolved.length) {
-            const warning = document.createElement("small");
-            warning.className = "font-missing";
-            warning.textContent = `未匹配上传字体：${unresolved.join(", ")}（可能使用内置笔画字体回退）`;
-            row.append(warning);
-          }
-          fragment.append(row);
-        }
-        if (!styles.length) {
-          const empty = document.createElement("div");
-          empty.className = "font-row";
-          empty.textContent = "图纸未定义文字样式";
-          fragment.append(empty);
-        }
-        const listed = new Set();
-        for (let i = 1; i < styles.length; i += 5) {
-          for (const value of [styles[i], styles[i + 1], styles[i + 2]]) {
-            if (value) listed.add(value.split(/[\\/]/).pop().toLowerCase());
-          }
-        }
-        const missingOnly = [...missing].filter((name) => !listed.has(name));
-        if (missingOnly.length) {
-          const note = document.createElement("div");
-          note.className = "font-row font-missing";
-          note.textContent = `渲染时未找到：${missingOnly.join(", ")}`;
-          fragment.append(note);
-        }
-        fontList.replaceChildren(fragment);
-      };
 
       const refreshProperties = (handle = null) => {
         if (!viewer || !handle) {
@@ -338,7 +277,6 @@
       const renderCurrent = async () => {
         if (!drawing) return;
         const serial = ++loadSerial;
-        const selectedFonts = Array.from(fontInput.files ?? []);
         const preferredLayout = layoutInput.value || "Model";
         setControlsEnabled(false);
         setStatus(`Loading ${drawing.name}...`);
@@ -346,29 +284,21 @@
           const bytes = new Uint8Array(await drawing.arrayBuffer());
           const nextViewer = await create_viewer_from_file(canvas, bytes, drawing.name);
           if (serial !== loadSerial) return;
-          for (const fontFile of selectedFonts) {
-            nextViewer.add_font_file(fontFile.name, new Uint8Array(await fontFile.arrayBuffer()));
-            if (serial !== loadSerial) return;
-          }
-          if (selectedFonts.length) nextViewer.apply_font_files();
           const layout = populateLayouts(nextViewer.layout_names(), preferredLayout);
           if (layout === "Model") nextViewer.render();
           else nextViewer.set_layout(layout);
           viewer = nextViewer;
           refreshLayers();
           refreshProperties();
-          refreshFonts();
           setControlsEnabled(true);
           drawGizmo();
-          const fontSummary = selectedFonts.length ? `；已加载字体：${selectedFonts.map((file) => file.name).join(", ")}` : "；未上传字体时，缺失字体使用内置回退";
-          setStatus(`${drawing.name} 已加载${layout === "Model" ? "" : `（布局 ${layout}）`}${fontSummary}`);
+          setStatus(`${drawing.name} 已加载${layout === "Model" ? "" : `（布局 ${layout}）`}；字体自动匹配`);
         } catch (error) {
           if (serial === loadSerial) {
             console.error(error);
             viewer = null;
             refreshLayers();
             refreshProperties();
-            refreshFonts();
             resetLayouts();
             setControlsEnabled(false);
             drawGizmo();
@@ -518,16 +448,11 @@
         viewer = null;
         refreshLayers();
         refreshProperties();
-        refreshFonts();
         stopGizmoAnim();
         resetLayouts();
         setControlsEnabled(false);
         drawGizmo();
         renderCurrent();
-      });
-      fontInput.addEventListener("change", () => {
-        if (drawing) renderCurrent();
-        else setStatus("先打开 DWG/DXF，再选择字体文件");
       });
       addEventListener("resize", scheduleResize);
 

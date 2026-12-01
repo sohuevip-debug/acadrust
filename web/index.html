@@ -514,14 +514,58 @@
         }
       };
 
+      // Coalesce high-frequency camera input to at most one redraw per
+      // animation frame. Wheel devices can emit many events between frames;
+      // rendering each event synchronously stalls the browser main thread.
+      let cameraFrame = 0;
+      let pendingZoomLog = 0;
+      let pendingZoomPoint = null;
+      let pendingPanX = 0;
+      let pendingPanY = 0;
+      const scheduleCameraFrame = () => {
+        if (cameraFrame) return;
+        cameraFrame = requestAnimationFrame(() => {
+          cameraFrame = 0;
+          const active = viewer;
+          const zoomLog = Math.max(-24, Math.min(24, pendingZoomLog));
+          const zoomPoint = pendingZoomPoint;
+          const panX = pendingPanX;
+          const panY = pendingPanY;
+          pendingZoomLog = 0;
+          pendingZoomPoint = null;
+          pendingPanX = 0;
+          pendingPanY = 0;
+          if (!active) return;
+          try {
+            if (zoomPoint && zoomLog !== 0) {
+              active.zoom_at(Math.exp(zoomLog), zoomPoint.x, zoomPoint.y);
+            }
+            if (panX !== 0 || panY !== 0) active.pan(panX, panY);
+          } catch (error) {
+            console.error(error);
+            setStatus(`Viewer error: ${error}`);
+          }
+        });
+      };
+      const cancelPendingCameraInput = () => {
+        if (cameraFrame) cancelAnimationFrame(cameraFrame);
+        cameraFrame = 0;
+        pendingZoomLog = 0;
+        pendingZoomPoint = null;
+        pendingPanX = 0;
+        pendingPanY = 0;
+      };
+
       canvas.addEventListener("contextmenu", (event) => event.preventDefault());
       canvas.addEventListener("wheel", (event) => {
         if (!viewer) return;
         event.preventDefault();
         const point = canvasPoint(event);
         const delta = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaMode === 2 ? event.deltaY * canvas.clientHeight : event.deltaY;
-        const factor = Math.pow(0.9, Math.max(-12, Math.min(12, delta / 100)));
-        withViewer((active) => active.zoom_at(factor, point.x, point.y));
+        const factorLog = Math.log(0.9) * Math.max(-12, Math.min(12, delta / 100));
+        pendingZoomLog = Math.max(-24, Math.min(24, pendingZoomLog + factorLog));
+        pendingZoomPoint = point;
+        scheduleCameraFrame();
         if(measureAnnotations.length){measureAnnotations=[];measurePoints=[];drawMeasurements();}
       }, { passive: false });
 
@@ -612,7 +656,9 @@
           const height = Math.max(canvas.clientHeight, 1);
           withViewer((active) => active.orbit(-dx / width * Math.PI, dy / height * Math.PI));
         } else {
-          withViewer((active) => active.pan(dx, dy));
+          pendingPanX += dx;
+          pendingPanY += dy;
+          scheduleCameraFrame();
         }
         if (drag.mode !== "pan") drawGizmo();
         if(measureAnnotations.length){measureAnnotations=[];measurePoints=[];drawMeasurements();}
@@ -692,6 +738,7 @@
       rotateLeft.addEventListener("click", () => { stopGizmoAnim(); measureAnnotations=[]; measurePoints=[]; drawMeasurements(); withViewer((active) => active.roll(-Math.PI / 12)); drawGizmo(); });
       rotateRight.addEventListener("click", () => { stopGizmoAnim(); measureAnnotations=[]; measurePoints=[]; drawMeasurements(); withViewer((active) => active.roll(Math.PI / 12)); drawGizmo(); });
       fileInput.addEventListener("change", () => {
+        cancelPendingCameraInput();
         drawing = fileInput.files?.[0] ?? null;
         viewer = null;
         refreshLayers();

@@ -381,6 +381,22 @@ impl Viewer {
         }
     }
 
+    /// Inspect registered SHX resources: [name, bytes, parsed shape count, sample glyph hits].
+    pub fn font_resource_report(&self) -> Vec<String> {
+        const SAMPLE: &str = "图层颜色白色黄色蓝色洋红";
+        self.options.font_files.iter().flat_map(|(name, bytes)| {
+            let encoding = self.options.font_encodings.iter()
+                .find(|(font, _)| font.eq_ignore_ascii_case(name))
+                .map(|(_, value)| value.as_str()).unwrap_or("gbk");
+            let parsed = acadrust::render::inspect_shx_font(bytes, encoding, SAMPLE);
+            let (shapes, hits, status) = match parsed {
+                Some((shapes, hits)) => (shapes, hits, "parsed"),
+                None => (0, 0, "parse-failed"),
+            };
+            [name.clone(), bytes.len().to_string(), shapes.to_string(), hits.to_string(), status.to_string()]
+        }).collect()
+    }
+
     /// Register a catalog alias for an already-loaded font resource.
     /// The underlying SHX/BigFont bytes are kept only once.
     pub fn add_font_alias(&mut self, alias: String, target: String) {

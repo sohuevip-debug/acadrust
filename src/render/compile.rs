@@ -2175,6 +2175,19 @@ impl Compiler<'_> {
                     / font.above()
                     * width_factor
             }
+            FaceFont::ShapeWithBig { primary, big, encoding } => {
+                let advance = text.value.chars().map(|ch| {
+                    let bytes = encoding.encode(&ch.to_string()).0;
+                    if bytes.len() == 2 {
+                        let number = u16::from_be_bytes([bytes[0], bytes[1]]);
+                        if big.contains_number(number) {
+                            return big.glyph(number).1;
+                        }
+                    }
+                    primary.glyph_for_char(ch).1
+                }).sum::<f64>();
+                advance * height / primary.above() * width_factor
+            }
             FaceFont::TrueType(font) => {
                 let font = font.clone();
                 let Some(font) = self.ttf_font(&font) else {
@@ -3771,6 +3784,19 @@ impl Compiler<'_> {
                         .map(|ch| font.glyph_for_char(ch).1)
                         .collect::<Vec<_>>(),
                     font.above(),
+                ),
+                FaceFont::ShapeWithBig { primary, big, encoding } => (
+                    data.text.chars().map(|ch| {
+                        let bytes = encoding.encode(&ch.to_string()).0;
+                        if bytes.len() == 2 {
+                            let number = u16::from_be_bytes([bytes[0], bytes[1]]);
+                            if big.contains_number(number) {
+                                return big.glyph(number).1;
+                            }
+                        }
+                        primary.glyph_for_char(ch).1
+                    }).collect::<Vec<_>>(),
+                    primary.above(),
                 ),
                 FaceFont::TrueType(font) => {
                     let font = font.clone();

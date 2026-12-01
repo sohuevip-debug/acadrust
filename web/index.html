@@ -62,12 +62,7 @@
     <span id="status">打开 DWG / DXF 图纸开始浏览</span>
     <canvas id="canvas" width="1600" height="1000"></canvas>
     <canvas id="measure-overlay" width="1600" height="1000" aria-hidden="true"></canvas>
-    <!-- Hidden compatibility nodes for the existing viewer controller; no 3D controls are exposed. -->
-    <aside id="assembly" class="side-panel" aria-hidden="true"><div id="assembly-list"></div></aside>
-    <button id="toggle-assembly" type="button" hidden aria-hidden="true"></button>
-    <div id="viewcube" aria-hidden="true"><canvas width="360" height="428"></canvas></div>
     <aside id="layers" class="side-panel"><h2>图层</h2><input id="layer-search" type="search" placeholder="搜索图层名称" aria-label="搜索图层名称"><div id="layer-count" class="panel-hint"></div><div id="layer-list">加载图纸后显示图层</div></aside>
-    <aside id="assembly" class="side-panel"><h2>结构</h2><div id="assembly-list"></div></aside>
     <aside id="properties" class="side-panel"><h2>实体属性</h2><div id="property-list">选择实体后显示属性</div></aside>
     <div id="viewcube" aria-hidden="true"><canvas width="360" height="428"></canvas></div>
     <div id="view-options">
@@ -78,7 +73,6 @@
     </div>
     <nav id="bottom-toolbar" aria-label="图纸工具">
       <button class="tool-button" id="open-drawing" type="button" title="打开 DWG / DXF 图纸"><span class="tool-icon">▱</span><span>打开</span></button>
-      <button class="tool-button" id="toggle-assembly" type="button" hidden><span>结构</span></button>
       <button class="tool-button" id="measure" type="button" disabled title="依次点击两个点测量距离"><span class="tool-icon">⌁</span><span>距离</span></button>
       <button class="tool-button" id="measure-area" type="button" disabled title="依次点击多边形顶点，按 Enter 完成面积测量"><span class="tool-icon">▱</span><span>面积</span></button>
       <button class="tool-button" id="zoom-in" type="button" disabled title="放大"><span class="tool-icon">＋</span><span>放大</span></button>
@@ -97,7 +91,6 @@
       const {
         default: init,
         create_viewer_from_file,
-        ViewCube,
       } = await import(
         new URL(`./pkg/acadrust_wasm_viewer.js?v=${pkgVersion}`, import.meta.url)
       );
@@ -120,21 +113,15 @@
       const layerSearch = document.querySelector("#layer-search");
       const layerCount = document.querySelector("#layer-count");
       const propertyList = document.querySelector("#property-list");
-      const navCanvas = document.querySelector("#viewcube canvas");
       const openDrawingButton = document.querySelector("#open-drawing");
       const layersPanel = document.querySelector("#layers");
       const propertiesPanel = document.querySelector("#properties");
-      const assemblyPanel = document.querySelector("#assembly");
-      const assemblyList = document.querySelector("#assembly-list");
-      const assemblyButton = document.querySelector("#toggle-assembly");
       let is3dModel = false;
       const viewOptions = document.querySelector("#view-options");
       let drawing = null;
       let viewer = null;
-      let gizmo = null;
       let loadSerial = 0;
       let resizeFrame = 0;
-      let navAnim = 0;
       let drag = null;
       let measuring = null;
       let measurePoints = [];
@@ -504,11 +491,9 @@
           else nextViewer.set_layout(layout);
           viewer = nextViewer;
           refreshLayers();
-          refreshAssembly();
-          refreshProperties();
+            refreshProperties();
           setControlsEnabled(true);
-          drawGizmo();
-          setStatus(`${drawing.name} 已打开${layout === "Model" ? "" : `（布局 ${layout}）`}，自动匹配 ${loadedFonts} 个 SHX 字体`);
+            setStatus(`${drawing.name} 已打开${layout === "Model" ? "" : `（布局 ${layout}）`}，自动匹配 ${loadedFonts} 个 SHX 字体`);
         } catch (error) {
           if (serial === loadSerial) {
             console.error(error);
@@ -516,13 +501,11 @@
             is3dModel = false;
             document.querySelector("#viewcube").style.display = "none";
             refreshLayers();
-            refreshAssembly();
-            refreshProperties();
+                refreshProperties();
             assemblyPanel.classList.remove("open");
             resetLayouts();
             setControlsEnabled(false);
-            drawGizmo();
-            setStatus(`图纸打开失败：${error}`);
+                setStatus(`图纸打开失败：${error}`);
           }
         }
       };
@@ -645,7 +628,6 @@
       canvas.addEventListener("pointerdown", (event) => {
         if (!viewer) return;
         event.preventDefault();
-        stopGizmoAnim();
         const point = canvasPoint(event);
         if (event.button === 0) {
           drag = { id: event.pointerId, mode: "select", x: point.x, y: point.y, cx: event.clientX, cy: event.clientY, moved: false };
@@ -708,11 +690,9 @@
       layoutInput.addEventListener("change", () => {
         measureAnnotations=[]; measurePoints=[]; drawMeasurements();
         const name = layoutInput.value;
-        stopGizmoAnim();
         setStatus(`Switching to ${name}...`);
         if (withViewer((active) => active.set_layout(name))) {
-          drawGizmo();
-          if (drawing) setStatus(`${drawing.name} on ${name}`);
+            if (drawing) setStatus(`${drawing.name} on ${name}`);
         }
       });
       styleInput.addEventListener("change", () => {
@@ -731,9 +711,8 @@
       openDrawingButton.addEventListener("click", () => fileInput.click());
       measureButton.addEventListener("click",()=>{measuring=measuring==="distance"?null:"distance";measurePoints=[];measureButton.classList.toggle("active",measuring==="distance");measureAreaButton.classList.toggle("active",measuring==="area");canvas.style.cursor=measuring?"crosshair":"default";drawMeasurements();setStatus(measuring?"距离测量：依次点击两个点，按 Esc 退出":"已退出测量");});
       measureAreaButton.addEventListener("click",()=>{measuring=measuring==="area"?null:"area";measurePoints=[];measureButton.classList.toggle("active",measuring==="distance");measureAreaButton.classList.toggle("active",measuring==="area");canvas.style.cursor=measuring?"crosshair":"default";drawMeasurements();setStatus(measuring?"面积测量：依次点击多边形顶点，按 Enter 完成，Esc 退出":"已退出测量");});
-      assemblyButton.addEventListener("click", () => { assemblyPanel.classList.toggle("open"); layersPanel.classList.remove("open"); propertiesPanel.classList.remove("open"); });
-      document.querySelector("#toggle-layers").addEventListener("click", () => { layersPanel.classList.toggle("open"); propertiesPanel.classList.remove("open"); assemblyPanel.classList.remove("open"); });
-      document.querySelector("#toggle-properties").addEventListener("click", () => { propertiesPanel.classList.toggle("open"); layersPanel.classList.remove("open"); assemblyPanel.classList.remove("open"); });
+      document.querySelector("#toggle-layers").addEventListener("click", () => { layersPanel.classList.toggle("open"); propertiesPanel.classList.remove("open"); });
+      document.querySelector("#toggle-properties").addEventListener("click", () => { propertiesPanel.classList.toggle("open"); layersPanel.classList.remove("open"); });
       document.querySelector("#toggle-view-options").addEventListener("click", () => viewOptions.classList.toggle("open"));
       zoomInButton.addEventListener("click", () => withViewer((active) => active.zoom_at(0.8, canvas.width / 2, canvas.height / 2)));
       zoomOutButton.addEventListener("click", () => withViewer((active) => active.zoom_at(1.25, canvas.width / 2, canvas.height / 2)));
@@ -752,13 +731,10 @@
         is3dModel = false;
         document.querySelector("#viewcube").style.display = "none";
         refreshLayers();
-        refreshAssembly();
         refreshProperties();
         assemblyPanel.classList.remove("open");
-        stopGizmoAnim();
         resetLayouts();
         setControlsEnabled(false);
-        drawGizmo();
         renderCurrent();
       };
 
@@ -821,7 +797,6 @@
       navCanvas.addEventListener("pointerdown", (event) => {
         if (!viewer || !gizmo || event.button !== 0) return;
         event.preventDefault();
-        stopGizmoAnim();
         const point = navPoint(event);
         try {
           gizmo.pointer_down(viewer, point.x, point.y, event.pointerId);
@@ -855,7 +830,6 @@
       await init(
         new URL(`./pkg/acadrust_wasm_viewer_bg.wasm?v=${pkgVersion}`, import.meta.url),
       );
-      gizmo = new ViewCube(navCanvas);
       drawGizmo();
       resizeCanvas();
     </script>

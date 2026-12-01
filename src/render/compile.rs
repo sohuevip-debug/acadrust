@@ -1982,19 +1982,18 @@ impl Compiler<'_> {
         // A drawing-specific Big Font takes precedence. If it is missing,
         // use the standard GBK Big Font from cad-data rather than simplex.
         let configured_big = !style.big_font_file.is_empty();
-        let big_name = if configured_big {
-            style.big_font_file.as_str()
-        } else {
-            "gbcbig.shx"
-        };
+        let mut configured_big_loaded = configured_big && big_shape.is_some();
         if big_shape.is_none() && (configured_big || primary_shape.is_some()) {
-            big_shape = self.font_data(big_name)
+            // The drawing's named Big Font may be absent from the catalog.
+            // In that case, try the standard GBK Big Font before giving up.
+            big_shape = self.font_data("gbcbig.shx")
                 .and_then(super::shx::ShapeFont::load_bytes);
             if big_shape.is_none() {
-                if let Some(path) = find_font_file(self.font_dirs, big_name, &["shp", "shx", ""]) {
+                if let Some(path) = find_font_file(self.font_dirs, "gbcbig.shx", &["shp", "shx", ""]) {
                     big_shape = super::shx::ShapeFont::load(&path);
                 }
             }
+            configured_big_loaded = false;
         }
         // Keep TrueType styles on their TrueType path. For SHX styles (or a
         // style that only names a Big Font), combine Western and CJK faces.
@@ -2005,8 +2004,8 @@ impl Compiler<'_> {
                 .and_then(super::shx::ShapeFont::load_bytes)
                 .unwrap_or_else(super::stroke_font::font);
             let primary = primary_shape.unwrap_or_else(|| western_fallback.clone());
-            let encoding = if configured_big {
-                resolve_big_font_encoding(big_name, self.font_encodings)
+            let encoding = if configured_big_loaded {
+                resolve_big_font_encoding(&style.big_font_file, self.font_encodings)
             } else {
                 encoding_rs::GBK
             };

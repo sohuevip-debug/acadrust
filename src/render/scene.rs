@@ -654,6 +654,7 @@ fn segment_distance(point: Vector2, start: Vector3, end: Vector3) -> f64 {
     let x = ax + dx * t - point.x;
     let y = ay + dy * t - point.y;
     (x * x + y * y).sqrt()
+}
 
 #[cfg(test)]
 mod curve_pick_bounds_tests {
@@ -695,6 +696,4 @@ mod curve_pick_bounds_tests {
         };
         assert!(curve_may_hit_screen(&curve, &view, (100, 100), -10000.0, -10000.0, 0.0));
     }
-}
-
 }

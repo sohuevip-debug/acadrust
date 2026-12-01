@@ -104,6 +104,9 @@ pub struct CompileOptions {
     /// Font files resolved by the host (for example, a browser font catalog).
     /// Names are matched against text-style font filenames.
     pub font_files: Vec<(String, Vec<u8>)>,
+    /// Logical font aliases mapped to one registered file, avoiding duplicate
+    /// copies of large TrueType/WOFF resources in browser memory.
+    pub font_aliases: Vec<(String, String)>,
     /// Optional character encodings supplied by the font catalog, keyed by
     /// font filename. Values use encoding_rs labels such as "gbk" or "big5".
     pub font_encodings: Vec<(String, String)>,
@@ -152,6 +155,7 @@ impl Default for CompileOptions {
         Self {
             font_dirs: Vec::new(),
             font_files: Vec::new(),
+            font_aliases: Vec::new(),
             font_encodings: Vec::new(),
             resource_dirs: Vec::new(),
             model_lineweight_px_per_mm: DEFAULT_MODEL_LINEWEIGHT_PX_PER_MM,

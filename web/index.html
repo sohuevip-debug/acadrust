@@ -23,7 +23,7 @@
   </head>
   <body>
     <header>
-      <label>DWG <input id="file" type="file" accept=".dwg"></label>
+      <label>DWG/DXF <input id="file" type="file" accept=".dwg,.dxf"></label>
       <label>SHX/SHP <input id="font" type="file" accept=".shx,.shp"></label>
       <label>Visual style
         <select id="visual-style" disabled>
@@ -64,8 +64,8 @@
       const pkgVersion = Date.now();
       const {
         default: init,
-        create_viewer,
-        create_viewer_with_font,
+        create_viewer_from_file,
+        create_viewer_from_file_with_font,
         ViewCube,
       } = await import(
         new URL(`./pkg/acadrust_wasm_viewer.js?v=${pkgVersion}`, import.meta.url)
@@ -187,14 +187,15 @@
           const bytes = new Uint8Array(await drawing.arrayBuffer());
           let nextViewer;
           if (selectedFont) {
-            nextViewer = await create_viewer_with_font(
+            nextViewer = await create_viewer_from_file_with_font(
               canvas,
               bytes,
+              drawing.name,
               selectedFont.name,
               new Uint8Array(await selectedFont.arrayBuffer()),
             );
           } else {
-            nextViewer = await create_viewer(canvas, bytes);
+            nextViewer = await create_viewer_from_file(canvas, bytes, drawing.name);
           }
           if (serial !== loadSerial) return;
           const layout = populateLayouts(nextViewer.layout_names(), preferredLayout);

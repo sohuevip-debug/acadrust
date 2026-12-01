@@ -250,9 +250,8 @@ enum FaceFont {
     Shape(super::shx::ShapeFont),
     ShapeWithBig {
         primary: super::shx::ShapeFont,
-        big: Option<super::shx::ShapeFont>,
+        big_fonts: Vec<(super::shx::ShapeFont, &'static encoding_rs::Encoding)>,
         fallback: super::shx::ShapeFont,
-        encoding: &'static encoding_rs::Encoding,
     },
 }
 
@@ -1704,9 +1703,9 @@ impl Compiler<'_> {
                 return;
             }
             Some(FaceFont::Shape(font)) => super::text_draw::place_label(font, label),
-            Some(FaceFont::ShapeWithBig { primary, big, fallback, encoding }) =>
-                super::text_draw::place_label_with_big_font(
-                    primary, big.as_ref(), fallback, encoding, label,
+            Some(FaceFont::ShapeWithBig { primary, big_fonts, fallback }) =>
+                super::text_draw::place_label_with_big_fonts(
+                    primary, &big_fonts, fallback, label,
                 ),
         };
         let mut style = resolve_style(self.doc, entity.common(), frame, &self.visual, self.sheet);
@@ -1807,11 +1806,23 @@ impl Compiler<'_> {
                     .and_then(|path| super::shx::ShapeFont::load(&path))
             })
             .unwrap_or_else(super::stroke_font::font);
+        let big_fonts = ["gbcbig.shx", "hztxt.shx", "hztxt2.shx"]
+            .iter()
+            .filter_map(|name| {
+                let font = self
+                    .font_data(name)
+                    .and_then(super::shx::ShapeFont::load_bytes)
+                    .or_else(|| {
+                        find_font_file(self.font_dirs, name, &["shp", "shx", ""])
+                            .and_then(|path| super::shx::ShapeFont::load(&path))
+                    })?;
+                Some((font, resolve_big_font_encoding(name, self.font_encodings)))
+            })
+            .collect();
         Some(FaceFont::ShapeWithBig {
             primary: simplex.clone(),
-            big: None,
+            big_fonts,
             fallback: simplex,
-            encoding: encoding_rs::GBK,
         })
     }
 
@@ -1822,12 +1833,8 @@ impl Compiler<'_> {
             style.true_type_font.as_str()
         };
         let mut primary_shape = None;
-        let mut big_shape = None;
         if !primary_name.is_empty() {
-            // A DWG TrueType face name can be an alias for an SHX resource in
-            // cad-data. Resolve registered aliases before falling back to
-            // simplex; the browser registers catalog bytes under both the
-            // physical filename and the exact style-table name.
+            // Resolve catalog aliases before trying local font directories.
             if let Some(bytes) = self.font_data(primary_name) {
                 primary_shape = super::shx::ShapeFont::load_bytes(bytes);
             }
@@ -1837,50 +1844,68 @@ impl Compiler<'_> {
                 }
             }
         }
-        if !style.big_font_file.is_empty() {
-            if let Some(bytes) = self.font_data(&style.big_font_file) {
-                big_shape = super::shx::ShapeFont::load_bytes(bytes);
-            }
-            if big_shape.is_none() {
-                if let Some(path) = find_font_file(self.font_dirs, &style.big_font_file, &["shp", "shx", ""]) {
-                    big_shape = super::shx::ShapeFont::load(&path);
-                }
-            }
-        }
-        // A drawing-specific Big Font takes precedence. If it is missing,
-        // use the standard GBK Big Font from cad-data rather than simplex.
+
         let configured_big = !style.big_font_file.is_empty();
-        let mut configured_big_loaded = configured_big && big_shape.is_some();
-        if big_shape.is_none() {
-            // Always keep the text path vector-based. Even styles that name a
-            // TrueType face use the standard SHX Big Font for CJK and simplex
-            // SHX for Western glyphs; no raster-font path is selected.
-            big_shape = self.font_data("gbcbig.shx")
-                .and_then(super::shx::ShapeFont::load_bytes);
-            if big_shape.is_none() {
-                if let Some(path) = find_font_file(self.font_dirs, "gbcbig.shx", &["shp", "shx", ""]) {
-                    big_shape = super::shx::ShapeFont::load(&path);
-                }
+        let configured_big_stem = if configured_big {
+            font_file_stem(&style.big_font_file)
+        } else {
+            String::new()
+        };
+        let mut big_fonts: Vec<(super::shx::ShapeFont, &'static encoding_rs::Encoding)> =
+            Vec::new();
+
+        // The style's own BIGFONT has priority. Preserve its code page from
+        // the catalog (or filename inference) when searching its glyphs.
+        if configured_big {
+            let configured = self
+                .font_data(&style.big_font_file)
+                .and_then(super::shx::ShapeFont::load_bytes)
+                .or_else(|| {
+                    find_font_file(self.font_dirs, &style.big_font_file, &["shp", "shx", ""])
+                        .and_then(|path| super::shx::ShapeFont::load(&path))
+                });
+            if let Some(font) = configured {
+                big_fonts.push((
+                    font,
+                    resolve_big_font_encoding(&style.big_font_file, self.font_encodings),
+                ));
             }
-            configured_big_loaded = false;
         }
-        // SHX is the only text renderer. A TTF-only style deliberately falls
-        // back to simplex + GBK Big Font instead of rasterizing a TTF atlas.
-        if primary_shape.is_some() || big_shape.is_some() || configured_big || is_ttf_name(primary_name) {
+
+        // Like MTextRenderer, keep an ordered set of known CJK BIGFONT faces
+        // available for per-character lookup. A style BIGFONT may not contain
+        // every character in its code page; another loaded face can still have
+        // the requested glyph.
+        for name in ["gbcbig.shx", "hztxt.shx", "hztxt2.shx"] {
+            if !configured_big_stem.is_empty()
+                && configured_big_stem == font_file_stem(name)
+                && !big_fonts.is_empty()
+            {
+                continue;
+            }
+            let font = self
+                .font_data(name)
+                .and_then(super::shx::ShapeFont::load_bytes)
+                .or_else(|| {
+                    find_font_file(self.font_dirs, name, &["shp", "shx", ""])
+                        .and_then(|path| super::shx::ShapeFont::load(&path))
+                });
+            if let Some(font) = font {
+                big_fonts.push((font, resolve_big_font_encoding(name, self.font_encodings)));
+            }
+        }
+
+        // The renderer stays vector-only: TTF-named styles use their mapped
+        // SHX face when available, otherwise simplex + the CJK BIGFONT chain.
+        if primary_shape.is_some() || !big_fonts.is_empty() || configured_big || is_ttf_name(primary_name) {
             let western_fallback = self.font_data("simplex.shx")
                 .and_then(super::shx::ShapeFont::load_bytes)
                 .unwrap_or_else(super::stroke_font::font);
             let primary = primary_shape.unwrap_or_else(|| western_fallback.clone());
-            let encoding = if configured_big_loaded {
-                resolve_big_font_encoding(&style.big_font_file, self.font_encodings)
-            } else {
-                encoding_rs::GBK
-            };
             return Some(FaceFont::ShapeWithBig {
                 primary,
-                big: big_shape,
+                big_fonts,
                 fallback: western_fallback,
-                encoding,
             });
         }
         if let Some(font) = primary_shape {

@@ -17,6 +17,7 @@ default = ["parallel"]
 parallel = ["dep:rayon"]
 serde = ["dep:serde", "bitflags/serde", "indexmap/serde"]
 import = ["dep:quick-xml", "dep:serde_json"]
+render = ["dep:earcutr", "dep:image"]
 # Scene compiler: resolves an entity tree into strokes, fills, and glyphs. No GPU.
 # The wgpu draw path (`Renderer`, `render_rgba`) on top of the compiler.
 gpu = ["render", "dep:wgpu", "dep:pollster"]

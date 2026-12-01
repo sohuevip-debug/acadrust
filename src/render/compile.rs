@@ -1860,7 +1860,9 @@ impl Compiler<'_> {
             if let Some(font) = self.load_style_font(style) {
                 let ttf_name = if !style.true_type_font.is_empty() {
                     style.true_type_font.as_str()
-                } else if is_ttf_name(&style.font_file) {
+                } else if is_ttf_name(&style.font_file)
+                    || is_ttf_name(self.font_resource_name(&style.font_file))
+                {
                     style.font_file.as_str()
                 } else {
                     ""
@@ -1989,7 +1991,9 @@ impl Compiler<'_> {
         // DWGs omit the extension from true_type_font.
         let ttf_name = if !style.true_type_font.is_empty() {
             style.true_type_font.as_str()
-        } else if is_ttf_name(&style.font_file) {
+        } else if is_ttf_name(&style.font_file)
+            || is_ttf_name(self.font_resource_name(&style.font_file))
+        {
             style.font_file.as_str()
         } else {
             ""

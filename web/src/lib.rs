@@ -333,8 +333,9 @@ impl Viewer {
         tolerance: f64,
     ) -> Result<Option<String>, JsValue> {
         let handle = self.pick_handle(x, y, tolerance)?;
-        self.renderer.set_selection(handle);
-        self.refresh_selection()?;
+        if self.renderer.set_selection(handle) {
+            self.refresh_selection()?;
+        }
         Ok(handle.map(|handle| handle.to_string()))
     }
 
@@ -398,8 +399,9 @@ impl Viewer {
 
     /// Clear the selection and redraw.
     pub fn clear_selection(&mut self) -> Result<(), JsValue> {
-        self.renderer.clear_selection();
-        self.refresh_selection()?;
+        if self.renderer.clear_selection() {
+            self.refresh_selection()?;
+        }
         Ok(())
     }
 

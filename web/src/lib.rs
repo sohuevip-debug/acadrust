@@ -396,9 +396,9 @@ impl Viewer {
         self.scene.missing_fonts.clone()
     }
 
-    /// Load or replace an in-memory SHX, SHP, TTF, TTC, or OTF font and
-    /// recompile the current drawing so matching text styles use it.
-    pub fn load_font_file(&mut self, name: String, bytes: Vec<u8>) -> Result<(), JsValue> {
+    /// Add or replace an in-memory font without recompiling yet. Call
+    /// apply_font_files after adding a batch to compile the drawing once.
+    pub fn add_font_file(&mut self, name: String, bytes: Vec<u8>) -> Result<(), JsValue> {
         let name = name.trim().to_string();
         if name.is_empty() || bytes.is_empty() {
             return Err(js_error("font file name and contents must not be empty"));
@@ -415,6 +415,11 @@ impl Viewer {
             existing_key != key
         });
         self.options.font_files.push((name, bytes));
+        Ok(())
+    }
+
+    /// Recompile the current drawing once after adding one or more fonts.
+    pub fn apply_font_files(&mut self) -> Result<(), JsValue> {
         self.scene = compile(&self.document, &self.options);
         self.renderer.prepare(
             &self.device,
@@ -424,6 +429,12 @@ impl Viewer {
             (self.config.width, self.config.height),
         );
         self.render()
+    }
+
+    /// Load one font and immediately recompile the current drawing.
+    pub fn load_font_file(&mut self, name: String, bytes: Vec<u8>) -> Result<(), JsValue> {
+        self.add_font_file(name, bytes)?;
+        self.apply_font_files()
     }
 
     /// Basic properties for a selected entity, as alternating label/value strings.

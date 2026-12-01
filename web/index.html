@@ -22,6 +22,10 @@
       .side-panel.open { display: block; }
       #layers { left: 16px; }
       #properties { right: 16px; }
+      #blocks { left: 16px; }
+      .block-row { padding: 9px 2px; border-bottom: 1px solid #edf0f2; }
+      .block-name { font-weight: 600; overflow-wrap: anywhere; }
+      .block-meta { margin-top: 3px; color: #82909a; font-size: 12px; }
       .side-panel h2 { margin: 0 0 12px; font-size: 14px; font-weight: 650; }
       .layer-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; padding: 7px 2px; border-bottom: 1px solid #edf0f2; }
       .layer-name { overflow-wrap: anywhere; }
@@ -51,6 +55,7 @@
     <canvas id="measure-overlay" width="1600" height="1000" aria-hidden="true"></canvas>
     <aside id="layers" class="side-panel"><h2>图层</h2><div id="layer-list">加载图纸后显示图层</div></aside>
     <aside id="properties" class="side-panel"><h2>实体属性</h2><div id="property-list">选择实体后显示属性</div></aside>
+    <aside id="blocks" class="side-panel"><h2>块 / 构件</h2><div id="block-list">加载图纸后显示块定义</div></aside>
     <div id="viewcube" title="拖动旋转视角，点击切换方向">
       <canvas width="360" height="428"></canvas>
     </div>
@@ -75,6 +80,7 @@
       <button class="tool-button" id="fit" type="button" disabled title="全图显示"><span class="tool-icon">⛶</span><span>全图</span></button>
       <button class="tool-button" id="rotate-left" type="button" disabled title="向左旋转"><span class="tool-icon">↶</span><span>左旋</span></button>
       <button class="tool-button" id="rotate-right" type="button" disabled title="向右旋转"><span class="tool-icon">↷</span><span>右旋</span></button>
+      <button class="tool-button" id="toggle-blocks" type="button" title="块与构件"><span class="tool-icon">▤</span><span>块</span></button>
       <button class="tool-button" id="toggle-layers" type="button" title="图层"><span class="tool-icon">☷</span><span>图层</span></button>
       <button class="tool-button" id="toggle-properties" type="button" title="实体属性"><span class="tool-icon">ⓘ</span><span>属性</span></button>
       <button class="tool-button" id="toggle-view-options" type="button" title="视图和布局"><span class="tool-icon">⚙</span><span>视图</span></button>
@@ -105,12 +111,14 @@
       const status = document.querySelector("#status");
       const layerList = document.querySelector("#layer-list");
       const propertyList = document.querySelector("#property-list");
+      const blockList = document.querySelector("#block-list");
       const navCanvas = document.querySelector("#viewcube canvas");
       const openDrawingButton = document.querySelector("#open-drawing");
       const mode2dButton = document.querySelector("#mode-2d");
       const mode3dButton = document.querySelector("#mode-3d");
       const layersPanel = document.querySelector("#layers");
       const propertiesPanel = document.querySelector("#properties");
+      const blocksPanel = document.querySelector("#blocks");
       const viewOptions = document.querySelector("#view-options");
       let drawing = null;
       let viewer = null;
@@ -191,6 +199,22 @@
         }
       };
 
+      const refreshBlocks = () => {
+        if (!viewer) { blockList.textContent = "加载图纸后显示块定义"; return; }
+        const values = viewer.block_catalog();
+        blockList.replaceChildren();
+        if (!values.length) { blockList.textContent = "图纸没有普通块定义"; return; }
+        for (let i = 0; i + 3 < values.length; i += 4) {
+          const row = document.createElement("div"); row.className = "block-row";
+          const name = document.createElement("div"); name.className = "block-name"; name.textContent = values[i];
+          const meta = document.createElement("div"); meta.className = "block-meta";
+          const count = Number(values[i + 1]) || 0;
+          meta.textContent = count + " 个定义实体" + (values[i + 3] ? " · 外部参照" : "");
+          row.append(name, meta);
+          if (values[i + 2]) { const desc = document.createElement("div"); desc.className = "block-meta"; desc.textContent = values[i + 2]; row.append(desc); }
+          blockList.append(row);
+        }
+      };
       const refreshProperties = (handle = null) => {
         if (!viewer || !handle) {
           propertyList.textContent = "选择实体后显示属性";
@@ -400,6 +424,7 @@
           else nextViewer.set_layout(layout);
           viewer = nextViewer;
           refreshLayers();
+          refreshBlocks();
           refreshProperties();
           setControlsEnabled(true);
           drawGizmo();
@@ -409,6 +434,7 @@
             console.error(error);
             viewer = null;
             refreshLayers();
+            refreshBlocks();
             refreshProperties();
             resetLayouts();
             setControlsEnabled(false);
@@ -593,8 +619,9 @@
           mode2dButton.classList.remove("active");
         }
       });
-      document.querySelector("#toggle-layers").addEventListener("click", () => layersPanel.classList.toggle("open"));
-      document.querySelector("#toggle-properties").addEventListener("click", () => propertiesPanel.classList.toggle("open"));
+      document.querySelector("#toggle-layers").addEventListener("click", () => { layersPanel.classList.toggle("open"); blocksPanel.classList.remove("open"); propertiesPanel.classList.remove("open"); });
+      document.querySelector("#toggle-blocks").addEventListener("click", () => { blocksPanel.classList.toggle("open"); layersPanel.classList.remove("open"); propertiesPanel.classList.remove("open"); });
+      document.querySelector("#toggle-properties").addEventListener("click", () => { propertiesPanel.classList.toggle("open"); layersPanel.classList.remove("open"); blocksPanel.classList.remove("open"); });
       document.querySelector("#toggle-view-options").addEventListener("click", () => viewOptions.classList.toggle("open"));
       fitButton.addEventListener("click", () => { stopGizmoAnim(); measureAnnotations=[]; measurePoints=[]; drawMeasurements(); withViewer((active) => active.fit()); drawGizmo(); });
       rotateLeft.addEventListener("click", () => { stopGizmoAnim(); measureAnnotations=[]; measurePoints=[]; drawMeasurements(); withViewer((active) => active.roll(-Math.PI / 12)); drawGizmo(); });
@@ -603,6 +630,7 @@
         drawing = fileInput.files?.[0] ?? null;
         viewer = null;
         refreshLayers();
+        refreshBlocks();
         refreshProperties();
         stopGizmoAnim();
         resetLayouts();

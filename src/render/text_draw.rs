@@ -81,7 +81,7 @@ pub(crate) fn place_label_with_big_fonts(
             // Keep unsupported text visible using the conventional SHX '?'.
             normalized_glyph(fallback, b'?' as u16, primary.above(), label.vertical_text)
         },
-        |number| primary.glyph(number),
+        |number| primary.glyph_with_orientation(number, label.vertical_text),
     )
 }
 

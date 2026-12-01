@@ -282,9 +282,13 @@ impl View {
 
     /// Frame `scene` on the current direction and twist.
     pub fn frame(&mut self, scene: &Scene, width_px: u32, height_px: u32) {
-        let Some((min, max)) = scene.bounds_min_max() else {
-            return;
-        };
+        if let Some((min, max)) = scene.bounds_min_max() {
+            self.frame_bounds(min, max, width_px, height_px);
+        }
+    }
+
+    /// Frame an axis-aligned world-space bounding box on the current view.
+    pub fn frame_bounds(&mut self, min: Vector3, max: Vector3, width_px: u32, height_px: u32) {
         let center = (min + max) * 0.5;
         let (right, up, _) = self.basis();
         let mut min_u = f64::INFINITY;

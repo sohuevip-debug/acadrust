@@ -333,7 +333,12 @@ fn interpret(font: &ShapeFont, codes: &[i16], depth: u32) -> (Vec<Vec<Vector2>>,
                             (first as u16, 0.0, 0.0, metrics.width * pen.scale, metrics.base_up * pen.scale)
                         };
                         if let Some(shape) = font.shapes.get(&number) {
-                            let (nested, _) = interpret(font, &shape.codes, depth + 1);
+                            let (nested, nested_advance) = interpret(font, &shape.codes, depth + 1);
+                            if number == 2 {
+                                // BigFont primitive #2 is commonly the terminal
+                                // pen-up cell-advance definition.
+                                pen.x = pen.x.max(pen.x + ox + nested_advance * pen.scale);
+                            }
                             let mut bounds = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
                             for p in nested.iter().flatten() {
                                 bounds.0 = bounds.0.min(p.x); bounds.1 = bounds.1.min(p.y);
@@ -488,6 +493,45 @@ mod tests {
         assert!((advance - 10.0).abs() < 1e-6);
         assert_eq!(strokes.len(), 1);
         assert!(strokes[0].iter().any(|point| (point.y - 6.0).abs() < 1e-6));
+    }
+
+    #[test]
+    fn binary_bigfont_reads_indexed_gbk_glyphs() {
+        let mut data = b"AutoCAD-86 bigfont 1.0\r\n".to_vec();
+        data.push(0x1a);
+        let content_start = data.len();
+        data.extend_from_slice(&0_u16.to_le_bytes()); // item length
+        data.extend_from_slice(&2_u16.to_le_bytes()); // #0 + one glyph
+        data.extend_from_slice(&0_u16.to_le_bytes()); // no code ranges
+        let directory_start = data.len();
+        data.resize(data.len() + 16, 0);
+
+        // The short shape-#0 metric tail is: cap height, mode 2, terminator.
+        let info = [b'G', b'B', b'K', b' ', b'F', b'O', b'N', b'T', 0, 64, 2, 0];
+        // GBK D6 D0 ("中") is stored with its two-byte code prefix.
+        let glyph = [0xd6, 0xd0, 0, 1, 0x10, 0];
+        let info_offset = data.len();
+        data.extend_from_slice(&info);
+        let glyph_offset = data.len();
+        data.extend_from_slice(&glyph);
+
+        let mut write_entry = |slot: usize, code: u16, bytes: &[u8], offset: usize| {
+            let at = directory_start + slot * 8;
+            data[at..at + 2].copy_from_slice(&code.to_le_bytes());
+            data[at + 2..at + 4].copy_from_slice(&(bytes.len() as u16).to_le_bytes());
+            data[at + 4..at + 8].copy_from_slice(&(offset as u32).to_le_bytes());
+        };
+        write_entry(0, 0, &info, info_offset);
+        write_entry(1, 0xd6d0, &glyph, glyph_offset);
+
+        let font = parse_shx(&data).expect("valid indexed BigFont");
+        assert!(font.contains_number(0xd6d0));
+        assert_eq!(font.above(), 64.0);
+        assert!(font.bigfont.unwrap().vertical_dual);
+        let (strokes, _) = font.glyph(0xd6d0);
+        assert_eq!(strokes.len(), 1);
+        assert_eq!(strokes[0].len(), 2);
+        assert_eq!(content_start + 6 + 16, info_offset);
     }
 
     #[test]

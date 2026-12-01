@@ -355,6 +355,9 @@ impl Viewer {
         let handle = acadrust::Handle::new(value);
         if self.document.get_entity(handle).is_none() { return Err(js_error(format!("entity not found: {handle_text}"))); }
         self.renderer.set_selection(Some(handle));
+        if let Some((min, max)) = self.scene.bounds_for_handle(handle) {
+            self.view.frame_bounds(min, max, self.config.width, self.config.height);
+        }
         self.refresh_selection()
     }
 

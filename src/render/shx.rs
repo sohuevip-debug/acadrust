@@ -670,6 +670,12 @@ mod tests {
         let (strokes, advance) = font.glyph(0xd6d0);
         assert!(!strokes.is_empty(), "gbcbig glyph bytecode should produce vector strokes");
         assert!(strokes.iter().all(|stroke| stroke.len() >= 2));
+        let max_abs = strokes
+            .iter()
+            .flatten()
+            .map(|point| point.x.abs().max(point.y.abs()))
+            .fold(0.0_f64, f64::max);
+        assert!(max_abs < 10.0, "0x8E must scale the caller's vectors; got {max_abs}");
         assert!(advance.is_finite());
         assert!((advance - 64.0).abs() < 1e-6, "BigFont cells advance by the font-record width");
         assert_eq!(content_start + 6 + 32, info_offset);

@@ -573,15 +573,17 @@ fn skip_command(codes: &[i16], index: &mut usize, bigfont: Option<BigFontMetrics
     let extra = match code {
         3 | 4 => 1,
         7 => {
-            if let Some(metrics) = bigfont {
+            if bigfont.is_some() {
                 let subcode = codes.get(*index).copied().unwrap_or(0) as u8;
                 *index += 1;
-                if subcode == 0x8f {
-                    *index += 1;
-                } else if subcode == 0 {
-                    *index += if metrics.extended { 6 } else { 5 };
+                if subcode == 0 {
+                    // Extended BigFont primitive: 7,0,shape(2),x,y,width,height.
+                    6
+                } else {
+                    // Ordinary BigFont subshape number (one byte), including
+                    // the shared 0x8E/0x8F routines.
+                    0
                 }
-                0
             } else {
                 1
             }
@@ -631,16 +633,31 @@ mod tests {
         data.resize(data.len() + 32, 0);
 
         // BigFont #0 stores metadata, then NUL, then [cap height, mode, NUL].
-        let info = [b'G', b'B', b'K', b' ', b'F', b'O', b'N', b'T', 0, 0, 64, 2, 0];
+        // Exact metadata record from mlightcad/cad-data/fonts/gbcbig.shx.
+        let info = [
+            0xb9, 0xa4, 0xb3, 0xcc, 0xba, 0xba, 0xd7, 0xd6, 0xd7, 0xd6, 0xb7, 0xfb, 0xbc, 0xaf,
+            0x20, 0x31, 0x39, 0x39, 0x38, 0x2e, 0x31, 0x2e, 0x20, 0x46, 0x41, 0x57, 0x2f, 0x41,
+            0x75, 0x74, 0x6f, 0x64, 0x65, 0x73, 0x6b, 0x20, 0x43, 0x54, 0x43, 0x20, 0x43, 0x42,
+            0x58, 0x28, 0x30, 0x32, 0x39, 0x33, 0x29, 0, 0, 64, 2, 0,
+        ];
         // The CJK glyph name is its GBK code followed by NUL.
         let glyph = [
             0xd6, 0xd0, 0, 7, 0x8e, 5, 2, 8, 12, 62, 1, 8, 42, 5, 2, 8, 214, 5, 1, 8, 0,
             212, 2, 8, 21, 62, 1, 8, 0, 167, 2, 8, 22, 68, 1, 8, 253, 226, 2, 8, 2, 0,
             1, 8, 214, 251, 7, 0x8f, 0,
         ];
-        // gbcbig's shared subroutines have GBK descriptive names before NUL.
-        let sub_8e = [b'B', b'E', b'G', b'I', b'N', 0, 4, 9, 3, 102, 2, 14, 8, 222, 176, 2, 8, 0, 251, 0];
-        let sub_8f = [b'E', b'N', b'D', 0, 6, 2, 14, 8, 224, 224, 2, 8, 66, 5, 4, 102, 3, 9, 0];
+        // Exact shared subroutine records from gbcbig.shx, including their
+        // GBK descriptions before the NUL-terminated SHX instruction streams.
+        let sub_8e = [
+            0xc6, 0xf0, 0xca, 0xbc, 0xc3, 0xe8, 0xca, 0xf6, 0x28, 0xb1, 0xc8, 0xc0, 0xfd, 0xcf,
+            0xb5, 0xca, 0xfd, 0xbc, 0xd3, 0xc8, 0xeb, 0xba, 0xcd, 0xc6, 0xf0, 0xb5, 0xe3, 0xb5,
+            0xf7, 0xd5, 0xfb, 0x29, 0, 4, 9, 3, 102, 2, 14, 8, 222, 176, 2, 8, 0, 251, 0,
+        ];
+        let sub_8f = [
+            0xbd, 0xe1, 0xce, 0xb2, 0xc3, 0xe8, 0xca, 0xf6, 0x28, 0xb1, 0xc8, 0xc0, 0xfd, 0xcf,
+            0xb5, 0xca, 0xfd, 0xbb, 0xd6, 0xb8, 0xb4, 0xba, 0xcd, 0xbd, 0xe1, 0xce, 0xb2, 0xbf,
+            0xd5, 0xd2, 0xc6, 0x29, 0, 6, 2, 14, 8, 224, 224, 2, 8, 66, 5, 4, 102, 3, 9, 0,
+        ];
         let info_offset = data.len();
         data.extend_from_slice(&info);
         let glyph_offset = data.len();

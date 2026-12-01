@@ -47,17 +47,32 @@ pub(crate) fn place_label_with_big_font(
             if encoded.len() == 2 {
                 let number = u16::from_be_bytes([encoded[0], encoded[1]]);
                 if let Some(font) = big.filter(|font| font.contains_number(number)) {
-                    return font.glyph(number);
+                    return normalized_glyph(font, number, primary.above());
                 }
             }
             if ch.is_ascii() {
                 primary.glyph_for_char(ch)
             } else {
-                fallback.glyph_for_char(ch)
+                normalized_glyph(fallback, ch as u16, primary.above())
             }
         },
         |number| primary.glyph(number),
     )
+}
+
+fn normalized_glyph(
+    font: &ShapeFont,
+    number: u16,
+    target_above: f64,
+) -> (Vec<Vec<Vector2>>, f64) {
+    let (mut strokes, advance) = font.glyph(number);
+    let scale = target_above / font.above().max(1e-9);
+    for stroke in &mut strokes {
+        for point in stroke {
+            *point *= scale;
+        }
+    }
+    (strokes, advance * scale)
 }
 
 fn place_label_with_glyph(

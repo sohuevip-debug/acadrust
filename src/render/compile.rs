@@ -293,13 +293,6 @@ impl FaceFont {
     }
 }
 
-fn is_ttf_name(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    [".ttf", ".ttc", ".otf"]
-        .iter()
-        .any(|ext| lower.ends_with(ext))
-}
-
 fn font_file_name(name: &str) -> String {
     name.replace('\\', "/")
         .rsplit('/')
@@ -1824,8 +1817,8 @@ impl Compiler<'_> {
             if let Some(font) = self.load_style_font(style) {
                 return Some(font);
             }
-            for name in [&style.font_file, &style.true_type_font, &style.big_font_file] {
-                if name.is_empty() || !(is_ttf_name(name) || *name == style.true_type_font) {
+            for name in [&style.font_file, &style.big_font_file] {
+                if name.is_empty() {
                     continue;
                 }
                 let name = lower_file_name(name);
@@ -1865,11 +1858,8 @@ impl Compiler<'_> {
     }
 
     fn load_style_font(&self, style: &crate::tables::TextStyle) -> Option<FaceFont> {
-        let primary_name = if !style.font_file.is_empty() {
-            style.font_file.as_str()
-        } else {
-            style.true_type_font.as_str()
-        };
+        // Only the SHX/SHP primary font participates in this renderer.
+        let primary_name = style.font_file.as_str();
         let mut primary_shape = None;
         if !primary_name.is_empty() {
             // Resolve catalog aliases before trying local font directories.
@@ -1933,9 +1923,9 @@ impl Compiler<'_> {
             }
         }
 
-        // The renderer stays vector-only: TTF-named styles use their mapped
-        // SHX face when available, otherwise simplex + the CJK BIGFONT chain.
-        if primary_shape.is_some() || !big_fonts.is_empty() || configured_big || is_ttf_name(primary_name) {
+        // Render with the resolved SHX primary, or with simplex plus the
+        // CJK BIGFONT chain when the drawing's primary SHX is unavailable.
+        if primary_shape.is_some() || !big_fonts.is_empty() || configured_big {
             let western_fallback = self.font_data("simplex.shx")
                 .and_then(super::shx::ShapeFont::load_bytes)
                 .unwrap_or_else(super::stroke_font::font);
@@ -6174,8 +6164,7 @@ pub const FALLBACK_KINDS: &[&str] = &[];
 /// axes, height, width factor, oblique angle and justification. They are
 /// hairlines on an empty layer name, coloured like the run.
 ///
-/// A viewer that cannot rasterise TrueType, or has not been given the font
-/// named by [`GlyphRun::font`](super::scene::GlyphRun::font), can use this
+/// A viewer that has not been given the required shape font can use this
 /// instead of dropping the text.
 pub fn glyph_run_strokes(run: &super::scene::GlyphRun) -> Vec<Stroke> {
     let label = super::text_draw::GlyphLabel {

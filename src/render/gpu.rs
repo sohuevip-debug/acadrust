@@ -433,6 +433,23 @@ impl Renderer {
         true
     }
 
+    /// Replace the current selection with one entity without allocating a
+    /// temporary HashSet. The browser viewer currently exposes single-pick
+    /// selection, so this is the hot path for pointer clicks.
+    pub fn set_single_selection(&mut self, handle: Option<Handle>) -> bool {
+        match handle {
+            Some(handle) if self.selection.len() == 1 && self.selection.contains(&handle) => {
+                false
+            }
+            Some(handle) => {
+                self.selection.clear();
+                self.selection.insert(handle);
+                true
+            }
+            None => self.clear_selection(),
+        }
+    }
+
     /// Handles currently drawn highlighted.
     pub fn selection(&self) -> &HashSet<Handle> {
         &self.selection

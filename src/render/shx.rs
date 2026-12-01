@@ -930,6 +930,42 @@ mod tests {
         assert_eq!(strokes[0].last().copied(), Some(Vector2::new(5.0, 0.0)));
     }
 
+
+    #[test]
+    fn bulge_arcs_keep_endpoints_and_mirror_for_opposite_signs() {
+        let mut positive = Pen {
+            x: 0.0,
+            y: 0.0,
+            down: true,
+            scale: 1.0,
+        };
+        let mut positive_stroke = Vec::new();
+        draw_bulge_segment(&mut positive, &mut positive_stroke, 10.0, 0.0, 1.0);
+
+        let mut negative = Pen {
+            x: 0.0,
+            y: 0.0,
+            down: true,
+            scale: 1.0,
+        };
+        let mut negative_stroke = Vec::new();
+        draw_bulge_segment(&mut negative, &mut negative_stroke, 10.0, 0.0, -1.0);
+
+        assert_eq!(positive.x, 10.0);
+        assert_eq!(positive.y, 0.0);
+        assert_eq!(negative.x, 10.0);
+        assert_eq!(negative.y, 0.0);
+        assert_eq!(positive_stroke.first().copied(), Some(Vector2::new(0.0, 0.0)));
+        assert_eq!(positive_stroke.last().copied(), Some(Vector2::new(10.0, 0.0)));
+        assert_eq!(negative_stroke.first().copied(), Some(Vector2::new(0.0, 0.0)));
+        assert_eq!(negative_stroke.last().copied(), Some(Vector2::new(10.0, 0.0)));
+
+        let positive_peak = positive_stroke.iter().map(|point| point.y).fold(f64::NEG_INFINITY, f64::max);
+        let negative_peak = negative_stroke.iter().map(|point| point.y).fold(f64::INFINITY, f64::min);
+        assert!(positive_peak < -0.99, "positive bulge should trace the clockwise lower semicircle");
+        assert!(negative_peak > 0.99, "negative bulge should mirror the arc above the chord");
+    }
+
     #[test]
     fn binary_shx_reads_sequential_shape_records() {
         let mut data = b"AutoCAD-86 unifont 1.0\r\n".to_vec();

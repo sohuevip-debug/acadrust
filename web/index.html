@@ -17,6 +17,7 @@
       #file { display: none; }
       #status { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); z-index: 4; max-width: min(80vw, 760px); padding: 7px 12px; border-radius: 18px; background: rgba(255,255,255,.86); color: #687780; box-shadow: 0 2px 12px #24313a12; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
       #canvas { display: block; width: 100vw; height: 100vh; touch-action: none; cursor: default; }
+      body.drag-over::after { content: "释放以打开 DWG / DXF 图纸"; position: fixed; inset: 14px; z-index: 10; display: grid; place-items: center; border: 2px dashed #4b9abb; border-radius: 16px; background: rgba(235,247,252,.72); color: #286d8b; font-size: 18px; font-weight: 600; pointer-events: none; }
       #measure-overlay { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 1; }
       .side-panel { display: none; position: fixed; top: 16px; bottom: 94px; width: min(300px, 82vw); overflow: auto; padding: 14px; background: rgba(255,255,255,.96); border: 1px solid #e1e6e9; border-radius: 12px; box-shadow: 0 8px 28px #1d29331a; z-index: 3; }
       .side-panel.open { display: block; }
@@ -61,6 +62,10 @@
     <span id="status">打开 DWG / DXF 图纸开始浏览</span>
     <canvas id="canvas" width="1600" height="1000"></canvas>
     <canvas id="measure-overlay" width="1600" height="1000" aria-hidden="true"></canvas>
+    <!-- Hidden compatibility nodes for the existing viewer controller; no 3D controls are exposed. -->
+    <aside id="assembly" class="side-panel" aria-hidden="true"><div id="assembly-list"></div></aside>
+    <button id="toggle-assembly" type="button" hidden aria-hidden="true"></button>
+    <div id="viewcube" aria-hidden="true"><canvas width="360" height="428"></canvas></div>
     <aside id="layers" class="side-panel"><h2>图层</h2><input id="layer-search" type="search" placeholder="搜索图层名称" aria-label="搜索图层名称"><div id="layer-count" class="panel-hint"></div><div id="layer-list">加载图纸后显示图层</div></aside>
     <aside id="properties" class="side-panel"><h2>实体属性</h2><div id="property-list">选择实体后显示属性</div></aside>
     <div id="view-options">
@@ -732,15 +737,14 @@
       fitButton.addEventListener("click", () => { stopGizmoAnim(); measureAnnotations=[]; measurePoints=[]; drawMeasurements(); withViewer((active) => active.fit()); drawGizmo(); });
       rotateLeft.addEventListener("click", () => { stopGizmoAnim(); measureAnnotations=[]; measurePoints=[]; drawMeasurements(); withViewer((active) => active.roll(-Math.PI / 12)); drawGizmo(); });
       rotateRight.addEventListener("click", () => { stopGizmoAnim(); measureAnnotations=[]; measurePoints=[]; drawMeasurements(); withViewer((active) => active.roll(Math.PI / 12)); drawGizmo(); });
-      fileInput.addEventListener("change", () => {
-        cancelPendingCameraInput();
-        drawing = fileInput.files?.[0] ?? null;
-        if (drawing && !/\.(dwg|dxf)$/i.test(drawing.name)) {
-          drawing = null;
-          fileInput.value = "";
+      const selectDrawingFile = (file) => {
+        if (!file) return;
+        if (!/\.(dwg|dxf)$/i.test(file.name)) {
           setStatus("目前仅支持 DWG / DXF 二维图纸");
           return;
         }
+        cancelPendingCameraInput();
+        drawing = file;
         viewer = null;
         is3dModel = false;
         document.querySelector("#viewcube").style.display = "none";
@@ -753,6 +757,38 @@
         setControlsEnabled(false);
         drawGizmo();
         renderCurrent();
+      };
+
+      fileInput.addEventListener("change", () => {
+        selectDrawingFile(fileInput.files?.[0] ?? null);
+        fileInput.value = "";
+      });
+
+      // Drag-and-drop is a first-class open path for single DWG/DXF drawings.
+      let dragDepth = 0;
+      addEventListener("dragenter", (event) => {
+        if (!event.dataTransfer?.types?.includes("Files")) return;
+        event.preventDefault();
+        dragDepth++;
+        document.body.classList.add("drag-over");
+      });
+      addEventListener("dragover", (event) => {
+        if (!event.dataTransfer?.types?.includes("Files")) return;
+        event.preventDefault();
+        if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+      });
+      addEventListener("dragleave", (event) => {
+        if (!event.dataTransfer?.types?.includes("Files")) return;
+        event.preventDefault();
+        dragDepth = Math.max(0, dragDepth - 1);
+        if (dragDepth === 0) document.body.classList.remove("drag-over");
+      });
+      addEventListener("drop", (event) => {
+        if (!event.dataTransfer?.files?.length) return;
+        event.preventDefault();
+        dragDepth = 0;
+        document.body.classList.remove("drag-over");
+        selectDrawingFile(event.dataTransfer.files[0]);
       });
       addEventListener("resize", scheduleResize);
 

@@ -705,6 +705,41 @@ mod curve_pick_bounds_tests {
     use super::*;
 
     #[test]
+    fn cached_projection_matches_view_projection() {
+        let views = [
+            super::super::View::default(),
+            super::super::View {
+                target: Vector3::new(12.0, -7.0, 3.0),
+                height: 42.0,
+                twist: 0.73,
+                direction: Vector3::new(1.0, 2.0, 3.0),
+                visual_style: None,
+            },
+            super::super::View {
+                height: 8.0,
+                twist: -1.2,
+                direction: Vector3::new(0.0, 1.0, 0.0),
+                ..Default::default()
+            },
+        ];
+        let points = [
+            Vector3::ZERO,
+            Vector3::new(1.25, -9.5, 4.0),
+            Vector3::new(-100.0, 0.125, 33.0),
+        ];
+        for view in &views {
+            let projector = ScreenProjector::new(view, (1920, 1080));
+            for point in points {
+                let expected = view.project(point, 1920, 1080);
+                let actual = projector.project(point);
+                assert!((actual.x - expected.x).abs() < 1e-10);
+                assert!((actual.y - expected.y).abs() < 1e-10);
+                assert!((actual.depth - expected.depth).abs() < 1e-10);
+            }
+        }
+    }
+
+    #[test]
     fn line_bounds_reject_a_distant_screen_point() {
         let view = super::super::View { height: 10.0, ..Default::default() };
         let curve = Curve::Line {

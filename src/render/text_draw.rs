@@ -22,7 +22,12 @@ pub(crate) struct GlyphLabel<'a> {
 }
 
 pub(crate) fn place_label(font: &ShapeFont, label: &GlyphLabel<'_>) -> Vec<Vec<Vector3>> {
-    place_label_with_glyph(label, font.above(), |ch| font.glyph_for_char(ch))
+    place_label_with_glyph(
+        label,
+        font.above(),
+        |ch| font.glyph_for_char(ch),
+        |number| font.glyph(number),
+    )
 }
 
 /// Place a label using the primary SHX for single-byte characters and the
@@ -33,22 +38,28 @@ pub(crate) fn place_label_with_big_font(
     encoding: &'static encoding_rs::Encoding,
     label: &GlyphLabel<'_>,
 ) -> Vec<Vec<Vector3>> {
-    place_label_with_glyph(label, primary.above(), |ch| {
-        let encoded = encoding.encode(&ch.to_string()).0;
-        if encoded.len() == 2 {
-            let number = u16::from_be_bytes([encoded[0], encoded[1]]);
-            if big.contains_number(number) {
-                return big.glyph(number);
+    place_label_with_glyph(
+        label,
+        primary.above(),
+        |ch| {
+            let encoded = encoding.encode(&ch.to_string()).0;
+            if encoded.len() == 2 {
+                let number = u16::from_be_bytes([encoded[0], encoded[1]]);
+                if big.contains_number(number) {
+                    return big.glyph(number);
+                }
             }
-        }
-        primary.glyph_for_char(ch)
-    })
+            primary.glyph_for_char(ch)
+        },
+        |number| primary.glyph(number),
+    )
 }
 
 fn place_label_with_glyph(
     label: &GlyphLabel<'_>,
     above: f64,
     mut glyph: impl FnMut(char) -> (Vec<Vec<Vector2>>, f64),
+    mut shape_glyph: impl FnMut(u16) -> (Vec<Vec<Vector2>>, f64),
 ) -> Vec<Vec<Vector3>> {
     let width_factor = if label.width_factor == 0.0 {
         1.0
@@ -63,10 +74,9 @@ fn place_label_with_glyph(
     let mut cursor = 0.0;
     let mut local = Vec::new();
     if let Some(number) = label.shape_number {
-        let (strokes, advance) = glyph(label.text.chars().next().unwrap_or('\0'));
+        let (strokes, advance) = shape_glyph(number);
         push_strokes(&mut local, &strokes, cursor, width_factor);
         cursor += advance * width_factor;
-        let _ = number;
     } else {
         for ch in label.text.chars() {
             if ch == '\r' {

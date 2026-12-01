@@ -916,6 +916,47 @@ mod table_render_tests {
     }
 
     #[test]
+    fn table_cell_border_overrides_color_and_line_weight() {
+        let mut table = Table::new(Vector3::ZERO, 1, 1);
+        let mut style = CellStyle::new();
+        style.applied_border_edges = CellEdgeFlags::ALL;
+        style.top_border.override_flags |= BorderPropertyFlags::COLOR
+            | BorderPropertyFlags::LINE_WEIGHT;
+        style.top_border.color = crate::types::Color::from_rgb(12, 34, 56);
+        style.top_border.line_weight = crate::types::LineWeight::Value(50);
+        table.rows[0].cells[0].style = Some(style);
+
+        let parts = explode_table(&table);
+        let top = parts.iter().find_map(|part| match part {
+            EntityType::Line(line)
+                if (line.start.y - 1.0).abs() < 1e-9
+                    && (line.end.y - 1.0).abs() < 1e-9 => Some(line),
+            _ => None,
+        }).expect("top border should be emitted");
+        assert_eq!(top.common.color, crate::types::Color::from_rgb(12, 34, 56));
+        assert_eq!(top.common.line_weight, crate::types::LineWeight::Value(50));
+    }
+
+    #[test]
+    fn invisible_table_cell_border_is_not_emitted() {
+        let mut table = Table::new(Vector3::ZERO, 1, 1);
+        let mut style = CellStyle::new();
+        style.applied_border_edges = CellEdgeFlags::ALL;
+        style.top_border.override_flags |= BorderPropertyFlags::INVISIBILITY;
+        style.top_border.invisible = true;
+        table.rows[0].cells[0].style = Some(style);
+
+        let parts = explode_table(&table);
+        let top_count = parts.iter().filter(|part| match part {
+            EntityType::Line(line) => {
+                (line.start.y - 1.0).abs() < 1e-9 && (line.end.y - 1.0).abs() < 1e-9
+            }
+            _ => false,
+        }).count();
+        assert_eq!(top_count, 0);
+    }
+
+    #[test]
     fn cell_background_override_emits_a_solid_hatch() {
         let mut table = Table::new(Vector3::ZERO, 1, 1);
         let mut style = CellStyle::new();

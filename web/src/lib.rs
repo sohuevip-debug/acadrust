@@ -604,8 +604,15 @@ impl Viewer {
             })
             .await
             .map_err(js_error)?;
+        // WebGL2 has no compute-shader support. The generic wgpu default
+        // limits request 65535 compute workgroups, which exceeds the GL
+        // backend's supported value (0) and makes device creation fail.
+        // Use the limits profile intended for WebGL2 / downlevel adapters.
         let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor::default())
+            .request_device(&wgpu::DeviceDescriptor {
+                required_limits: wgpu::Limits::downlevel_webgl2_defaults(),
+                ..Default::default()
+            })
             .await
             .map_err(js_error)?;
         let config = surface

@@ -35,6 +35,11 @@ try {
     }, { timeout: 180000 });
     const status = await page.locator("#status").textContent();
     if (!status.includes("已打开")) throw new Error(`${name}: ${status}`);
+    const stats = await page.evaluate(() => window.viewerDiagnostics?.() ?? null);
+    console.log(`SCENE ${name}: ${JSON.stringify(stats)}`);
+    if (!stats || (stats.strokes + stats.fills + stats.glyphs + stats.pictures + stats.gpuStrokes + stats.gpuFills + stats.gpuSurfaces) === 0) {
+      throw new Error(`${name}: opened but compiled/rendered scene is empty: ${JSON.stringify(stats)}`);
+    }
     await page.waitForTimeout(1200);
     const stem = name.replace(/\.(dwg|dxf)$/i, "");
     await page.screenshot({ path: `artifacts/${stem}-fit.png`, fullPage: true });

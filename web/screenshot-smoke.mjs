@@ -14,6 +14,7 @@ const browser = await chromium.launch({
     "--no-sandbox",
     "--disable-dev-shm-usage",
     "--enable-unsafe-webgpu",
+    "--enable-unsafe-swiftshader",
     "--use-angle=swiftshader",
     "--enable-features=Vulkan",
   ],
@@ -45,17 +46,22 @@ try {
     }
     await page.waitForTimeout(1200);
     const stem = name.replace(/\.(dwg|dxf)$/i, "");
-    const canvasShot = await page.locator("#canvas").screenshot();
+    const canvasShot = await page.locator("#canvas").screenshot({ path: `artifacts/${stem}-canvas.png` });
     const png = PNG.sync.read(canvasShot);
     const background = [...png.data.slice(0, 4)];
     let changedPixels = 0;
+    let minX = png.width, minY = png.height, maxX = -1, maxY = -1;
     const colors = new Set();
     for (let i = 0; i < png.data.length; i += 4) {
       const r = png.data[i], g = png.data[i + 1], b = png.data[i + 2], a = png.data[i + 3];
-      if (Math.abs(r - background[0]) + Math.abs(g - background[1]) + Math.abs(b - background[2]) + Math.abs(a - background[3]) > 24) changedPixels++;
+      if (Math.abs(r - background[0]) + Math.abs(g - background[1]) + Math.abs(b - background[2]) + Math.abs(a - background[3]) > 24) {
+        changedPixels++;
+        const x = (i / 4) % png.width, y = Math.floor(i / 4 / png.width);
+        minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
+      }
       if (colors.size < 512) colors.add([r, g, b, a].join(","));
     }
-    console.log("PIXELS " + name + ": changed=" + changedPixels + ", colors=" + colors.size + ", background=" + background.join(","));
+    console.log("PIXELS " + name + ": " + png.width + "x" + png.height + ", changed=" + changedPixels + ", bbox=" + [minX,minY,maxX,maxY].join(",") + ", colors=" + colors.size + ", background=" + background.join(","));
     if (changedPixels < 20 || colors.size < 2) {
       throw new Error(name + ": GPU buffers exist but canvas screenshot is blank: changedPixels=" + changedPixels + ", colors=" + colors.size);
     }

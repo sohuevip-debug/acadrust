@@ -365,8 +365,7 @@
           if (!["dwg", "dxf"].includes(extension)) throw new Error("目前仅支持 DWG / DXF 二维图纸");
           const bytes = new Uint8Array(await drawing.arrayBuffer());
           const nextViewer = await create_viewer_from_file(canvas, bytes, drawing.name);
-          const model3d = /\.(stl|dae|obj|gltf|glb|fbx)$/i.test(drawing.name);
-          const loadedFonts = model3d ? 0 : await installAutomaticFonts(nextViewer);
+          const loadedFonts = await installAutomaticFonts(nextViewer);
           if (serial !== loadSerial) return;
           const layout = populateLayouts(nextViewer.layout_names(), preferredLayout);
           if (layout === "Model") nextViewer.render();
@@ -537,10 +536,6 @@
         }
         if (drag.mode === "roll") {
           withViewer((active) => active.rotate_at(dx * Math.PI / 360, point.x, point.y));
-        } else if (drag.mode === "orbit") {
-          const width = Math.max(canvas.clientWidth, 1);
-          const height = Math.max(canvas.clientHeight, 1);
-          withViewer((active) => active.orbit(-dx / width * Math.PI, dy / height * Math.PI));
         } else {
           pendingPanX += dx;
           pendingPanY += dy;

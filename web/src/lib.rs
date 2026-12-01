@@ -17,39 +17,43 @@ fn js_error(error: impl std::fmt::Display) -> JsValue {
     JsValue::from_str(&error.to_string())
 }
 
-/// Append nested INSERT references for a block definition. The output is a
-/// flat, depth-tagged tree suitable for a lightweight 3D assembly browser.
-fn append_assembly_nodes(
+/// Check whether a block contains real 3D geometry, following nested INSERTs.
+fn block_contains_3d_geometry(
     document: &CadDocument,
     block_name: &str,
-    depth: usize,
-    ancestors: &mut Vec<String>,
-    output: &mut Vec<String>,
-) {
-    if depth > 32 || output.len() >= 50_000 { return; }
-    let Some(record) = document.block_records.get(block_name) else { return; };
-    let handles = record.entity_handles.clone();
-    for handle in handles {
-        if output.len() >= 50_000 { break; }
-        let Some(acadrust::EntityType::Insert(insert)) = document.get_entity(handle) else { continue; };
-        let name = insert.block_name.clone();
-        let child = document.block_records.get(&name);
-        let children = child.map(|r| r.entity_handles.clone()).unwrap_or_default();
-        let child_count = children.iter().filter(|h| {
-            matches!(document.get_entity(**h), Some(acadrust::EntityType::Insert(_)))
-        }).count();
-        let external = child.is_some_and(|r| {
-            r.flags.is_xref || r.flags.is_xref_overlay || r.flags.is_external || !r.xref_path.is_empty()
-        });
-        let cycle = ancestors.iter().any(|item| item.eq_ignore_ascii_case(&name));
-        let state = if external { "external" } else if cycle { "cycle" } else { "normal" };
-        output.extend([depth.to_string(), name.clone(), handle.to_string(), child_count.to_string(), state.to_string()]);
-        if !external && !cycle && child_count > 0 && depth < 32 {
-            ancestors.push(name.clone());
-            append_assembly_nodes(document, &name, depth + 1, ancestors, output);
-            ancestors.pop();
-        }
+    visited: &mut Vec<String>,
+) -> bool {
+    if visited.len() >= 64 || visited.iter().any(|name| name.eq_ignore_ascii_case(block_name)) {
+        return false;
     }
+    let Some(record) = document.block_records.get(block_name) else { return false; };
+    let handles = record.entity_handles.clone();
+    visited.push(block_name.to_string());
+    let found = handles.iter().any(|handle| {
+        let Some(entity) = document.get_entity(*handle) else { return false; };
+        match entity {
+            acadrust::EntityType::Solid3D(_)
+            | acadrust::EntityType::Region(_)
+            | acadrust::EntityType::Body(_)
+            | acadrust::EntityType::Surface(_)
+            | acadrust::EntityType::Mesh(_)
+            | acadrust::EntityType::Face3D(_)
+            | acadrust::EntityType::Polyline3D(_)
+            | acadrust::EntityType::PolyfaceMesh(_)
+            | acadrust::EntityType::PolygonMesh(_)
+            | acadrust::EntityType::Helix(_) => true,
+            acadrust::EntityType::Insert(insert) => {
+                let child_name = insert.block_name.clone();
+                let is_external = document.block_records.get(&child_name).is_some_and(|r| {
+                    r.flags.is_xref || r.flags.is_xref_overlay || r.flags.is_external || !r.xref_path.is_empty()
+                });
+                !is_external && block_contains_3d_geometry(document, &child_name, visited)
+            }
+            _ => false,
+        }
+    });
+    visited.pop();
+    found
 }
 
 /// A persistent browser viewer. The document and GPU resources stay alive so
@@ -236,9 +240,40 @@ impl Viewer {
         names
     }
 
+    /// True only when model space contains supported 3D geometry, including
+    /// geometry nested inside ordinary block references.
+    pub fn has_3d_geometry(&self) -> bool {
+        let Some(model) = self.document.block_records.iter().find(|r| r.is_model_space()) else { return false; };
+        let roots = model.entity_handles.clone();
+        roots.iter().any(|handle| {
+            let Some(entity) = self.document.get_entity(*handle) else { return false; };
+            match entity {
+                acadrust::EntityType::Solid3D(_)
+                | acadrust::EntityType::Region(_)
+                | acadrust::EntityType::Body(_)
+                | acadrust::EntityType::Surface(_)
+                | acadrust::EntityType::Mesh(_)
+                | acadrust::EntityType::Face3D(_)
+                | acadrust::EntityType::Polyline3D(_)
+                | acadrust::EntityType::PolyfaceMesh(_)
+                | acadrust::EntityType::PolygonMesh(_)
+                | acadrust::EntityType::Helix(_) => true,
+                acadrust::EntityType::Insert(insert) => {
+                    let name = insert.block_name.clone();
+                    let external = self.document.block_records.get(&name).is_some_and(|r| {
+                        r.flags.is_xref || r.flags.is_xref_overlay || r.flags.is_external || !r.xref_path.is_empty()
+                    });
+                    !external && block_contains_3d_geometry(&self.document, &name, &mut Vec::new())
+                }
+                _ => false,
+            }
+        })
+    }
+
     /// Model-space INSERT hierarchy for the 3D-only assembly browser.
     /// Each row contains depth, block name, INSERT handle, child count, and state.
     pub fn assembly_tree(&self) -> Vec<String> {
+        if !self.has_3d_geometry() { return Vec::new(); }
         let Some(model) = self.document.block_records.iter().find(|r| r.is_model_space()) else { return Vec::new(); };
         let roots = model.entity_handles.clone();
         let mut output = Vec::new();

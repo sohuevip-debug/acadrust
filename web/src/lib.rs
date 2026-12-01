@@ -344,6 +344,29 @@ impl Viewer {
         Ok(handle.map(|handle| handle.to_string()))
     }
 
+    /// Basic properties for a selected entity, as alternating label/value strings.
+    /// Block contents are reported through the selectable outer INSERT handle.
+    pub fn entity_info(&self, handle_text: String) -> Result<Vec<String>, JsValue> {
+        let raw = handle_text.trim().trim_start_matches("0x").trim_start_matches("0X");
+        let value = u64::from_str_radix(raw, 16)
+            .map_err(|_| js_error(format!("invalid entity handle: {handle_text}")))?;
+        let handle = acadrust::Handle::new(value);
+        let entity = self.document.get_entity(handle)
+            .ok_or_else(|| js_error(format!("entity not found: {handle_text}")))?;
+        let view = entity.as_entity();
+        let bounds = view.bounding_box();
+        Ok(vec![
+            "Handle".to_string(), handle.to_string(),
+            "类型".to_string(), view.entity_type().to_string(),
+            "图层".to_string(), view.layer().to_string(),
+            "颜色".to_string(), format!("{:?}", view.color()),
+            "线宽".to_string(), format!("{:?}", view.line_weight()),
+            "透明度".to_string(), format!("{:?}", view.transparency()),
+            "不可见".to_string(), view.is_invisible().to_string(),
+            "包围盒".to_string(), format!("{:?}", bounds),
+        ])
+    }
+
     /// Clear the selection and redraw.
     pub fn clear_selection(&mut self) -> Result<(), JsValue> {
         self.renderer.clear_selection();

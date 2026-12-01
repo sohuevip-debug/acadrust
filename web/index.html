@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>acadrust wasm viewer</title>
+    <title>Acadrust 在线图纸</title>
     <style>
       :root { color-scheme: light; font: 14px system-ui, sans-serif; }
       * { box-sizing: border-box; }
@@ -99,6 +99,8 @@
       const propertyList = document.querySelector("#property-list");
       const navCanvas = document.querySelector("#viewcube canvas");
       const openDrawingButton = document.querySelector("#open-drawing");
+      const mode2dButton = document.querySelector("#mode-2d");
+      const mode3dButton = document.querySelector("#mode-3d");
       const layersPanel = document.querySelector("#layers");
       const propertiesPanel = document.querySelector("#properties");
       const viewOptions = document.querySelector("#view-options");
@@ -263,6 +265,8 @@
         fitButton.disabled = !enabled;
         rotateLeft.disabled = !enabled;
         rotateRight.disabled = !enabled;
+        mode2dButton.disabled = !enabled;
+        mode3dButton.disabled = !enabled;
       };
 
       const populateLayouts = (names, preferred = "Model") => {
@@ -511,20 +515,20 @@
         if (withViewer((active) => active.clear_selection())) { refreshProperties(); setStatus("Selection cleared"); }
       });
       openDrawingButton.addEventListener("click", () => fileInput.click());
-      document.querySelector("#mode-2d").addEventListener("click", () => {
+      mode2dButton.addEventListener("click", () => {
         stopGizmoAnim();
         if (withViewer((active) => active.set_view_direction(0, 0, 1))) {
           drawGizmo();
-          document.querySelector("#mode-2d").classList.add("active");
-          document.querySelector("#mode-3d").classList.remove("active");
+          mode2dButton.classList.add("active");
+          mode3dButton.classList.remove("active");
         }
       });
-      document.querySelector("#mode-3d").addEventListener("click", () => {
+      mode3dButton.addEventListener("click", () => {
         stopGizmoAnim();
         if (withViewer((active) => active.set_view_direction(1, -1, 1))) {
           drawGizmo();
-          document.querySelector("#mode-3d").classList.add("active");
-          document.querySelector("#mode-2d").classList.remove("active");
+          mode3dButton.classList.add("active");
+          mode2dButton.classList.remove("active");
         }
       });
       document.querySelector("#toggle-layers").addEventListener("click", () => layersPanel.classList.toggle("open"));

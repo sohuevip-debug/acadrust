@@ -255,6 +255,44 @@ enum FaceFont {
     },
 }
 
+impl FaceFont {
+    /// Glyph advance in the primary face's cap-height coordinate system.
+    /// BIGFONT candidates are encoded independently and normalized to the
+    /// primary SHX so measurement and visible placement use the same metrics.
+    fn glyph_advance(&self, ch: char) -> f64 {
+        match self {
+            Self::Shape(font) => font.glyph_for_char(ch).1,
+            Self::ShapeWithBig { primary, big_fonts, fallback } => {
+                if ch.is_ascii() {
+                    return if primary.contains_number(ch as u16) {
+                        primary.glyph_for_char(ch).1
+                    } else {
+                        fallback.glyph_for_char(ch).1 * primary.above() / fallback.above()
+                    };
+                }
+                let character = ch.to_string();
+                for (font, encoding) in big_fonts {
+                    let bytes = encoding.encode(&character).0;
+                    if bytes.len() == 2 {
+                        let number = u16::from_be_bytes([bytes[0], bytes[1]]);
+                        if font.contains_number(number) {
+                            return font.glyph(number).1 * primary.above() / font.above();
+                        }
+                    }
+                }
+                fallback.glyph_for_char('?').1 * primary.above() / fallback.above()
+            }
+        }
+    }
+
+    fn above(&self) -> f64 {
+        match self {
+            Self::Shape(font) => font.above(),
+            Self::ShapeWithBig { primary, .. } => primary.above(),
+        }
+    }
+}
+
 fn is_ttf_name(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     [".ttf", ".ttc", ".otf"]
@@ -2092,40 +2130,13 @@ impl Compiler<'_> {
         let Some(face) = self.font_for(&text.style) else {
             return fallback;
         };
-        match face {
-            FaceFont::Shape(font) => {
-                text.value
-                    .chars()
-                    .map(|ch| font.glyph_for_char(ch).1)
-                    .sum::<f64>()
-                    * height
-                    / font.above()
-                    * width_factor
-            }
-            FaceFont::ShapeWithBig { primary, big, fallback, encoding } => {
-                let advance = text.value.chars().map(|ch| {
-                    if ch.is_ascii() {
-                        return if primary.contains_number(ch as u16) {
-                            primary.glyph_for_char(ch).1
-                        } else {
-                            fallback.glyph_for_char(ch).1 * primary.above() / fallback.above()
-                        };
-                    }
-                    let character = ch.to_string();
-                    let bytes = encoding.encode(&character).0;
-                    if bytes.len() == 2 {
-                        let number = u16::from_be_bytes([bytes[0], bytes[1]]);
-                        if let Some(glyph) = big.as_ref().filter(|font| font.contains_number(number)) {
-                            return glyph.glyph(number).1 * primary.above() / glyph.above();
-                        }
-                    }
-                    // Keep measured advances consistent with the visible
-                    // SHX question-mark fallback for unavailable Big Font glyphs.
-                    fallback.glyph_for_char('?').1 * primary.above() / fallback.above()
-                }).sum::<f64>();
-                advance * height / primary.above() * width_factor
-            }
-        }
+        text.value
+            .chars()
+            .map(|ch| face.glyph_advance(ch))
+            .sum::<f64>()
+            * height
+            / face.above()
+            * width_factor
     }
 
     fn ordered_handles(&self, record: &crate::tables::BlockRecord) -> Vec<crate::types::Handle> {
@@ -3702,33 +3713,10 @@ impl Compiler<'_> {
                 });
                 return;
             };
-            match face {
-                FaceFont::Shape(font) => (
-                    data.text
-                        .chars()
-                        .map(|ch| font.glyph_for_char(ch).1)
-                        .collect::<Vec<_>>(),
-                    font.above(),
-                ),
-                FaceFont::ShapeWithBig { primary, big, fallback, encoding } => (
-                    data.text.chars().map(|ch| {
-                        let character = ch.to_string();
-                    let bytes = encoding.encode(&character).0;
-                        if bytes.len() == 2 {
-                            let number = u16::from_be_bytes([bytes[0], bytes[1]]);
-                            if let Some(glyph) = big.as_ref().filter(|font| font.contains_number(number)) {
-                                return glyph.glyph(number).1 * primary.above() / glyph.above();
-                            }
-                        }
-                        if ch.is_ascii() {
-                            primary.glyph_for_char(ch).1
-                        } else {
-                            fallback.glyph_for_char('?').1 * primary.above() / fallback.above()
-                        }
-                    }).collect::<Vec<_>>(),
-                    primary.above(),
-                ),
-            }
+            (
+                data.text.chars().map(|ch| face.glyph_advance(ch)).collect::<Vec<_>>(),
+                face.above(),
+            )
         };
         let unit = if data.text_size > 0.0 && above > 0.0 {
             data.text_size / above

@@ -291,11 +291,44 @@ fn is_ttf_name(name: &str) -> bool {
         .any(|ext| lower.ends_with(ext))
 }
 
+fn font_file_name(name: &str) -> String {
+    name.replace('\\', "/")
+        .rsplit('/')
+        .next()
+        .unwrap_or(name)
+        .to_ascii_lowercase()
+}
+
+fn font_file_stem(name: &str) -> String {
+    let file = font_file_name(name);
+    file.rsplit_once('.')
+        .map(|(stem, _)| stem.to_string())
+        .unwrap_or(file)
+}
+
 fn lower_file_name(name: &str) -> String {
-    std::path::Path::new(name)
-        .file_name()
-        .map(|file| file.to_string_lossy().to_ascii_lowercase())
-        .unwrap_or_else(|| name.to_ascii_lowercase())
+    font_file_name(name)
+}
+
+fn resolve_big_font_encoding(
+    big_font_name: &str,
+    catalog: &[(String, String)],
+) -> &'static encoding_rs::Encoding {
+    let stem = font_file_stem(big_font_name);
+    let catalog_encoding = catalog.iter().find_map(|(name, value)| {
+        (font_file_stem(name) == stem).then_some(value.to_ascii_lowercase())
+    });
+    let lower = font_file_name(big_font_name);
+    match catalog_encoding.as_deref() {
+        Some("gbk" | "gb2312" | "cp936") => encoding_rs::GBK,
+        Some("big5" | "big5-hkscs" | "cp950") => encoding_rs::BIG5,
+        Some("shift_jis" | "shift-jis" | "sjis" | "cp932") => encoding_rs::SHIFT_JIS,
+        Some("euc-kr" | "euckr" | "cp949") => encoding_rs::EUC_KR,
+        _ if lower.contains("chineset") || lower.contains("big5") => encoding_rs::BIG5,
+        _ if lower.contains("extfont") || lower.contains("shift") => encoding_rs::SHIFT_JIS,
+        _ if lower.contains("whg") || lower.contains("korean") => encoding_rs::EUC_KR,
+        _ => encoding_rs::GBK,
+    }
 }
 
 impl Compiler<'_> {
@@ -1951,24 +1984,7 @@ impl Compiler<'_> {
                 .and_then(super::shx::ShapeFont::load_bytes)
                 .unwrap_or_else(super::stroke_font::font);
             let primary = primary_shape.unwrap_or_else(|| fallback.clone());
-            let lower = style.big_font_file.to_ascii_lowercase();
-            let catalog_encoding = self.font_encodings.iter().find_map(|(name, value)| {
-                let requested = std::path::Path::new(&style.big_font_file)
-                    .file_stem().unwrap_or_default().to_string_lossy();
-                let candidate = std::path::Path::new(name)
-                    .file_stem().unwrap_or_default().to_string_lossy();
-                candidate.eq_ignore_ascii_case(&requested).then_some(value.as_str())
-            });
-            let encoding = match catalog_encoding.map(str::to_ascii_lowercase).as_deref() {
-                Some("gbk" | "gb2312" | "cp936") => encoding_rs::GBK,
-                Some("big5" | "big5-hkscs" | "cp950") => encoding_rs::BIG5,
-                Some("shift_jis" | "shift-jis" | "sjis" | "cp932") => encoding_rs::SHIFT_JIS,
-                Some("euc-kr" | "euckr" | "cp949") => encoding_rs::EUC_KR,
-                _ if lower.contains("chineset") || lower.contains("big5") => encoding_rs::BIG5,
-                _ if lower.contains("extfont") || lower.contains("shift") => encoding_rs::SHIFT_JIS,
-                _ if lower.contains("whg") || lower.contains("korean") => encoding_rs::EUC_KR,
-                _ => encoding_rs::GBK,
-            };
+            let encoding = resolve_big_font_encoding(&style.big_font_file, self.font_encodings);
             return Some(FaceFont::ShapeWithBig {
                 primary,
                 big: big_shape,
@@ -2012,25 +2028,12 @@ impl Compiler<'_> {
     }
 
     fn font_data(&self, requested: &str) -> Option<&[u8]> {
-        let requested = std::path::Path::new(requested);
-        let requested_file = requested
-            .file_name()
-            .map(|file| file.to_string_lossy().into_owned())
-            .unwrap_or_else(|| requested.to_string_lossy().into_owned());
-        let requested_stem = requested
-            .file_stem()
-            .map(|stem| stem.to_string_lossy().into_owned())
-            .unwrap_or_else(|| requested_file.clone());
+        let requested_file = font_file_name(requested);
+        let requested_stem = font_file_stem(requested);
         self.font_files.iter().find_map(|(name, bytes)| {
-            let path = std::path::Path::new(name);
-            let file = path.file_name()?.to_string_lossy();
-            let stem = path
-                .file_stem()
-                .map(|stem| stem.to_string_lossy())
-                .unwrap_or_else(|| file.clone());
-            (file.eq_ignore_ascii_case(&requested_file)
-                || stem.eq_ignore_ascii_case(&requested_stem))
-            .then_some(bytes.as_slice())
+            let file = font_file_name(name);
+            let stem = font_file_stem(name);
+            (file == requested_file || stem == requested_stem).then_some(bytes.as_slice())
         })
     }
 
@@ -6341,4 +6344,31 @@ pub fn glyph_run_strokes(run: &super::scene::GlyphRun) -> Vec<Stroke> {
         );
     }
     strokes
+}
+
+#[cfg(test)]
+mod font_catalog_tests {
+    use super::{font_file_stem, resolve_big_font_encoding};
+
+    #[test]
+    fn font_catalog_matching_accepts_windows_paths() {
+        assert_eq!(font_file_stem(r"C:\\CAD\\Fonts\\gbcbig.shx"), "gbcbig");
+        assert_eq!(font_file_stem("fonts/GBHZFS.SHX"), "gbhzfs");
+    }
+
+    #[test]
+    fn font_catalog_encoding_overrides_filename_heuristics() {
+        let catalog = vec![
+            ("gbcbig.shx".to_string(), "gbk".to_string()),
+            ("chineset.shx".to_string(), "big5".to_string()),
+        ];
+        assert!(std::ptr::eq(
+            resolve_big_font_encoding(r"C:\\Fonts\\gbcbig.shx", &catalog),
+            encoding_rs::GBK,
+        ));
+        assert!(std::ptr::eq(
+            resolve_big_font_encoding("chineset.shx", &catalog),
+            encoding_rs::BIG5,
+        ));
+    }
 }

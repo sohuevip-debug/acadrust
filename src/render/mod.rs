@@ -10,9 +10,9 @@
 //! including Realistic, Conceptual, Shades of Gray, Sketchy, and X-Ray.
 //! A custom style uses the object's face and edge fields.
 //!
-//! Text is rendered only from SHX/SHP stroke geometry. Styles that name a
-//! TrueType face deliberately fall back to SHX (simplex for Western text and
-//! the configured Big Font for CJK); no text bitmap atlas is generated. The [advance table](#stroke-font-advances) lists every
+//! Text is rendered as vector geometry: SHX/SHP fonts produce stroke chains,
+//! while TrueType/OpenType fonts produce cached outline contours. No text
+//! bitmap atlas is generated. The [advance table](#stroke-font-advances) lists every
 //! glyph, the Unicode scalar the renderer uses to select it, and the
 //! `data-advance` width used when that glyph is drawn in an SVG sheet.
 
@@ -36,6 +36,7 @@ mod stroke_font;
 mod style;
 mod tess;
 mod text_draw;
+mod ttf;
 mod visual_style;
 
 pub use compile::{glyph_run_strokes, FALLBACK_KINDS};

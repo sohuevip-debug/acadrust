@@ -137,8 +137,9 @@ export class CadFontLoader {
       }
       const key = basename(entry.file);
       if (!files.has(key)) files.set(key, { entry, aliases: new Set() });
+      // Only register aliases requested by this drawing. The catalog may
+      // contain ambiguous aliases shared by multiple font files.
       files.get(key).aliases.add(name);
-      for (const alias of entry.name || []) files.get(key).aliases.add(alias);
     }
 
     const results = await Promise.all([...files.values()].map(async (item) => {

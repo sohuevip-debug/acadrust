@@ -50,6 +50,7 @@ pub(crate) fn compile(doc: &CadDocument, options: &CompileOptions) -> Scene {
         font_dirs: &options.font_dirs,
         font_files: &options.font_files,
         font_encodings: &options.font_encodings,
+        font_aliases: &options.font_aliases,
         resource_dirs: &options.resource_dirs,
         fonts: HashMap::new(),
         sheet,
@@ -105,6 +106,7 @@ struct Compiler<'a> {
     font_dirs: &'a [std::path::PathBuf],
     font_files: &'a [(String, Vec<u8>)],
     font_encodings: &'a [(String, String)],
+    font_aliases: &'a [(String, String)],
     resource_dirs: &'a [std::path::PathBuf],
     fonts: HashMap<String, Option<FaceFont>>,
     /// Layout tab. Lineweights are paper millimetres, and viewports open model space.
@@ -1951,10 +1953,25 @@ impl Compiler<'_> {
     fn font_data(&self, requested: &str) -> Option<&[u8]> {
         let requested_file = font_file_name(requested);
         let requested_stem = font_file_stem(requested);
+        let matches = |name: &str| {
+            font_file_name(name) == requested_file || font_file_stem(name) == requested_stem
+        };
+        if let Some(bytes) = self.font_files.iter().find_map(|(name, bytes)| {
+            matches(name).then_some(bytes.as_slice())
+        }) {
+            return Some(bytes);
+        }
+        // Catalog aliases point to one canonical resource. Resolve the alias
+        // without copying its potentially large BigFont byte buffer.
+        let target = self.font_aliases.iter().find_map(|(alias, target)| {
+            matches(alias).then_some(target.as_str())
+        })?;
+        let target_file = font_file_name(target);
+        let target_stem = font_file_stem(target);
         self.font_files.iter().find_map(|(name, bytes)| {
             let file = font_file_name(name);
             let stem = font_file_stem(name);
-            (file == requested_file || stem == requested_stem).then_some(bytes.as_slice())
+            (file == target_file || stem == target_stem).then_some(bytes.as_slice())
         })
     }
 

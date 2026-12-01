@@ -1,114 +1,12 @@
 use std::io::Cursor;
 
-use acadrust::objects::ObjectType;
 use acadrust::render::{
     compile, CompileOptions, DisplaySpace, Renderer, RendererConfig, Scene, StandardVisualStyle,
     View, VisualStyleRequest,
 };
-use acadrust::io::import::{ColladaImporter, FbxImporter, GltfImporter, ObjImporter, StlImporter};
 use acadrust::{CadDocument, DwgReader, Vector3};
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
-
-mod gizmo;
-
-pub use gizmo::ViewCube;
-
-fn js_error(error: impl std::fmt::Display) -> JsValue {
-    JsValue::from_str(&error.to_string())
-}
-
-fn is_external_block(document: &CadDocument, block_name: &str) -> bool {
-    document.block_records.get(block_name).is_some_and(|record| {
-        record.flags.is_xref || record.flags.is_xref_overlay || record.flags.is_external || !record.xref_path.is_empty()
-    })
-}
-
-/// Check whether a block contains supported 3D geometry, following nested INSERTs.
-fn block_contains_3d_geometry(
-    document: &CadDocument,
-    block_name: &str,
-    visited: &mut Vec<String>,
-) -> bool {
-    if visited.len() >= 64 || visited.iter().any(|name| name.eq_ignore_ascii_case(block_name)) {
-        return false;
-    }
-    let Some(record) = document.block_records.get(block_name) else { return false; };
-    let handles = record.entity_handles.clone();
-    visited.push(block_name.to_string());
-    let found = handles.iter().any(|handle| {
-        let Some(entity) = document.get_entity(*handle) else { return false; };
-        match entity {
-            acadrust::EntityType::Solid3D(_)
-            | acadrust::EntityType::Region(_)
-            | acadrust::EntityType::Body(_)
-            | acadrust::EntityType::Surface(_)
-            | acadrust::EntityType::Mesh(_)
-            | acadrust::EntityType::Face3D(_)
-            | acadrust::EntityType::Polyline3D(_)
-            | acadrust::EntityType::PolyfaceMesh(_)
-            | acadrust::EntityType::PolygonMesh(_)
-            | acadrust::EntityType::Helix(_) => true,
-            acadrust::EntityType::Insert(insert) => {
-                let child_name = insert.block_name.clone();
-                !is_external_block(document, &child_name)
-                    && block_contains_3d_geometry(document, &child_name, visited)
-            }
-            _ => false,
-        }
-    });
-    visited.pop();
-    found
-}
-
-fn count_assembly_children(
-    document: &CadDocument,
-    block_name: &str,
-    ancestors: &[String],
-) -> usize {
-    let Some(record) = document.block_records.get(block_name) else { return 0; };
-    record.entity_handles.iter().filter(|handle| {
-        let Some(acadrust::EntityType::Insert(insert)) = document.get_entity(**handle) else { return false; };
-        let child_name = insert.block_name.clone();
-        let cycle = ancestors.iter().any(|name| name.eq_ignore_ascii_case(&child_name));
-        is_external_block(document, &child_name)
-            || cycle
-            || block_contains_3d_geometry(document, &child_name, &mut ancestors.to_vec())
-    }).count()
-}
-
-/// Append only nested INSERTs whose target blocks contain supported 3D geometry.
-fn append_assembly_nodes(
-    document: &CadDocument,
-    block_name: &str,
-    depth: usize,
-    ancestors: &mut Vec<String>,
-    output: &mut Vec<String>,
-) {
-    if depth > 32 || output.len() >= 50_000 { return; }
-    let Some(record) = document.block_records.get(block_name) else { return; };
-    let handles = record.entity_handles.clone();
-    for handle in handles {
-        if output.len() >= 50_000 { break; }
-        let Some(acadrust::EntityType::Insert(insert)) = document.get_entity(handle) else { continue; };
-        let name = insert.block_name.clone();
-        let external = is_external_block(document, &name);
-        let cycle = ancestors.iter().any(|item| item.eq_ignore_ascii_case(&name));
-        if !external && !cycle && !block_contains_3d_geometry(document, &name, &mut ancestors.clone()) {
-            continue;
-        }
-        let mut next_ancestors = ancestors.clone();
-        next_ancestors.push(name.clone());
-        let child_count = count_assembly_children(document, &name, &next_ancestors);
-        let state = if external { "external" } else if cycle { "cycle" } else { "normal" };
-        output.extend([depth.to_string(), name.clone(), handle.to_string(), child_count.to_string(), state.to_string()]);
-        if !external && !cycle && child_count > 0 && depth < 32 {
-            ancestors.push(name);
-            append_assembly_nodes(document, &insert.block_name, depth + 1, ancestors, output);
-            ancestors.pop();
-        }
-    }
-}
 
 /// A persistent browser viewer. The document and GPU resources stay alive so
 /// camera changes only update the camera uniform and redraw the existing scene.
@@ -322,74 +220,6 @@ impl Viewer {
         names.push("Model".to_string());
         names.extend(layouts.into_iter().map(|(_, name)| name));
         names
-    }
-
-    /// True only when model space contains supported 3D geometry, including
-    /// geometry nested inside ordinary block references.
-    pub fn has_3d_geometry(&self) -> bool {
-        let Some(model) = self.document.block_records.iter().find(|r| r.is_model_space()) else { return false; };
-        let roots = model.entity_handles.clone();
-        roots.iter().any(|handle| {
-            let Some(entity) = self.document.get_entity(*handle) else { return false; };
-            match entity {
-                acadrust::EntityType::Solid3D(_)
-                | acadrust::EntityType::Region(_)
-                | acadrust::EntityType::Body(_)
-                | acadrust::EntityType::Surface(_)
-                | acadrust::EntityType::Mesh(_)
-                | acadrust::EntityType::Face3D(_)
-                | acadrust::EntityType::Polyline3D(_)
-                | acadrust::EntityType::PolyfaceMesh(_)
-                | acadrust::EntityType::PolygonMesh(_)
-                | acadrust::EntityType::Helix(_) => true,
-                acadrust::EntityType::Insert(insert) => {
-                    let name = insert.block_name.clone();
-                    let external = self.document.block_records.get(&name).is_some_and(|r| {
-                        r.flags.is_xref || r.flags.is_xref_overlay || r.flags.is_external || !r.xref_path.is_empty()
-                    });
-                    !external && block_contains_3d_geometry(&self.document, &name, &mut Vec::new())
-                }
-                _ => false,
-            }
-        })
-    }
-
-    /// Model-space INSERT hierarchy containing supported 3D geometry only.
-    /// Each row contains depth, block name, INSERT handle, child count, and state.
-    pub fn assembly_tree(&self) -> Vec<String> {
-        if !self.has_3d_geometry() { return Vec::new(); }
-        let Some(model) = self.document.block_records.iter().find(|r| r.is_model_space()) else { return Vec::new(); };
-        let roots = model.entity_handles.clone();
-        let mut output = Vec::new();
-        for handle in roots {
-            let Some(acadrust::EntityType::Insert(insert)) = self.document.get_entity(handle) else { continue; };
-            let name = insert.block_name.clone();
-            let external = is_external_block(&self.document, &name);
-            if !external && !block_contains_3d_geometry(&self.document, &name, &mut Vec::new()) {
-                continue;
-            }
-            let child_count = count_assembly_children(&self.document, &name, &[name.clone()]);
-            output.extend(["0".to_string(), name.clone(), handle.to_string(), child_count.to_string(),
-                if external { "external".to_string() } else { "normal".to_string() }]);
-            if !external && child_count > 0 {
-                append_assembly_nodes(&self.document, &name, 1, &mut vec![name], &mut output);
-            }
-            if output.len() >= 50_000 { break; }
-        }
-        output
-    }
-
-    /// Select an entity by handle from the 3D assembly browser.
-    pub fn select_entity_by_handle(&mut self, handle_text: String) -> Result<(), JsValue> {
-        let raw = handle_text.trim().trim_start_matches("0x").trim_start_matches("0X");
-        let value = u64::from_str_radix(raw, 16).map_err(|_| js_error(format!("invalid entity handle: {handle_text}")))?;
-        let handle = acadrust::Handle::new(value);
-        if self.document.get_entity(handle).is_none() { return Err(js_error(format!("entity not found: {handle_text}"))); }
-        self.renderer.set_selection(Some(handle));
-        if let Some((min, max)) = self.scene.bounds_for_handle(handle) {
-            self.view.frame_bounds(min, max, self.config.width, self.config.height);
-        }
-        self.refresh_selection()
     }
 
     /// Select model space or a named layout tab and frame it.
@@ -674,37 +504,22 @@ impl Viewer {
         file_name: String,
     ) -> Result<Viewer, JsValue> {
         let extension = file_name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
-        let is_3d_model = !matches!(extension.as_str(), "dwg" | "dxf");
         let document = match extension.as_str() {
             "dxf" => {
                 let reader = acadrust::DxfReader::from_reader(Cursor::new(bytes))
                     .map_err(js_error)?;
                 reader.read().map_err(js_error)?
-            },
+            }
             "dwg" => DwgReader::from_stream(Cursor::new(bytes))
                 .read()
                 .map_err(js_error)?,
-            "stl" => StlImporter::from_bytes(bytes).import().map_err(js_error)?,
-            "dae" => ColladaImporter::from_bytes(bytes).import().map_err(js_error)?,
-            "obj" => ObjImporter::from_bytes(bytes).import().map_err(js_error)?,
-            "gltf" | "glb" => GltfImporter::from_bytes(bytes).import().map_err(js_error)?,
-            "fbx" => FbxImporter::from_bytes(bytes).import().map_err(js_error)?,
             _ => return Err(js_error(format!(
-                "unsupported format: .{extension}; supported 3D formats are STL, DAE, OBJ, glTF/GLB and FBX"
+                "目前仅支持 DWG / DXF 二维图纸，不支持 .{extension}"
             ))),
         };
         let options = CompileOptions::default();
-        // DWG/DXF always start in plan view. Imported mesh formats start in
-        // an isometric camera; the file extension, not a UI mode switch,
-        // determines the viewing workflow.
         let scene = compile(&document, &options);
-        let mut viewer = Self::from_parts(canvas, document, options, scene).await?;
-        if is_3d_model {
-            viewer.view.direction = Vector3::new(1.0, -1.0, 1.0).normalize();
-            viewer.view.frame(&viewer.scene, viewer.config.width, viewer.config.height);
-            viewer.render()?;
-        }
-        Ok(viewer)
+        Self::from_parts(canvas, document, options, scene).await
     }
 
     async fn from_parts(

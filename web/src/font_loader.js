@@ -46,8 +46,8 @@ function styleFontNames(flatStyles) {
 
 export class CadFontLoader {
   constructor({
-    indexUrl = "./fonts/fonts.json",
-    baseUrl = "./fonts/",
+    indexUrl = "https://raw.githubusercontent.com/mlightcad/cad-data/main/fonts/fonts.json",
+    baseUrl = "https://raw.githubusercontent.com/mlightcad/cad-data/main/fonts/",
     fetchImpl = (...args) => fetch(...args),
   } = {}) {
     this.indexUrl = indexUrl;

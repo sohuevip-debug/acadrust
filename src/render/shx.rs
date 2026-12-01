@@ -318,8 +318,11 @@ fn interpret(font: &ShapeFont, codes: &[i16], depth: u32) -> (Vec<Vec<Vector2>>,
             7 => {
                 let first = next(codes, &mut index) as u8;
                 if let Some(metrics) = font.bigfont {
-                    if first == 0x8e || first == 0x8f {
-                        // BigFont vertical-dual orientation marker; no payload.
+                    if first == 0x8e {
+                        // Vertical-mode open marker; following bytecode is active.
+                    } else if first == 0x8f {
+                        // Vertical-mode close marker consumes its following byte.
+                        let _ = next(codes, &mut index);
                     } else {
                         let (number, ox, oy, width, height) = if first == 0 {
                             let hi = next(codes, &mut index) as u8;
@@ -337,7 +340,7 @@ fn interpret(font: &ShapeFont, codes: &[i16], depth: u32) -> (Vec<Vec<Vector2>>,
                             if number == 2 {
                                 // BigFont primitive #2 is commonly the terminal
                                 // pen-up cell-advance definition.
-                                pen.x = pen.x.max(pen.x + ox + nested_advance * pen.scale);
+                                pen.x = pen.x.max(pen.x + ox + nested_advance);
                             }
                             let mut bounds = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
                             for p in nested.iter().flatten() {

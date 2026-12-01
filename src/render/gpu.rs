@@ -419,14 +419,18 @@ impl Renderer {
         }
     }
 
-    /// Replace the selection set. The new colors take effect on the next
-    /// [`Renderer::prepare`], so a caller changing selection re-uploads the
-    /// scene once and then keeps panning without further work.
-    pub fn set_selection<I>(&mut self, handles: I)
+    /// Replace the selection set and report whether it actually changed.
+    /// Callers can skip GPU uploads when repeated clicks leave selection intact.
+    pub fn set_selection<I>(&mut self, handles: I) -> bool
     where
         I: IntoIterator<Item = Handle>,
     {
-        self.selection = handles.into_iter().collect();
+        let next: HashSet<Handle> = handles.into_iter().collect();
+        if self.selection == next {
+            return false;
+        }
+        self.selection = next;
+        true
     }
 
     /// Handles currently drawn highlighted.
@@ -434,9 +438,13 @@ impl Renderer {
         &self.selection
     }
 
-    /// Drop every selected entity.
-    pub fn clear_selection(&mut self) {
+    /// Drop every selected entity and report whether anything changed.
+    pub fn clear_selection(&mut self) -> bool {
+        if self.selection.is_empty() {
+            return false;
+        }
         self.selection.clear();
+        true
     }
 
     fn is_selected(&self, source: &EntityRef) -> bool {

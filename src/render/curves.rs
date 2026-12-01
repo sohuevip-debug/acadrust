@@ -1744,4 +1744,35 @@ mod analytic_tests {
         assert!((start - reverse_end).length() < 1e-8);
         assert!((end - reverse_start).length() < 1e-8);
     }
+
+    #[test]
+    fn callback_sampling_matches_allocating_sampling() {
+        let curves = [
+            Curve::Line {
+                start: Vector3::new(-1.0, 2.0, 0.0),
+                end: Vector3::new(3.0, 4.0, 0.0),
+            },
+            Curve::Elliptic {
+                center: Vector3::new(1.0, -2.0, 0.0),
+                u: Vector3::new(4.0, 0.0, 0.0),
+                v: Vector3::new(0.0, 2.0, 0.0),
+                start: 0.2,
+                sweep: 1.7,
+            },
+            Curve::Cubic {
+                p0: Vector3::new(0.0, 0.0, 0.0),
+                p1: Vector3::new(1.0, 3.0, 0.0),
+                p2: Vector3::new(2.0, -1.0, 0.0),
+                p3: Vector3::new(4.0, 0.0, 0.0),
+                weights: [1.0, 0.8, 1.2, 1.0],
+            },
+        ];
+        for curve in &curves {
+            let expected = sample_curve(curve, 32);
+            let mut actual = Vec::new();
+            for_each_curve_sample(curve, 32, |point| actual.push(point));
+            assert_eq!(actual, expected);
+        }
+    }
+
 }

@@ -49,6 +49,7 @@ pub(crate) fn compile(doc: &CadDocument, options: &CompileOptions) -> Scene {
         stack: HashSet::new(),
         font_dirs: &options.font_dirs,
         font_files: &options.font_files,
+        font_encodings: &options.font_encodings,
         resource_dirs: &options.resource_dirs,
         fonts: HashMap::new(),
         ttf_fonts: HashMap::new(),
@@ -104,6 +105,7 @@ struct Compiler<'a> {
     stack: HashSet<String>,
     font_dirs: &'a [std::path::PathBuf],
     font_files: &'a [(String, Vec<u8>)],
+    font_encodings: &'a [(String, String)],
     resource_dirs: &'a [std::path::PathBuf],
     fonts: HashMap<String, Option<FaceFont>>,
     /// Parsed TrueType fonts, keyed by path. MText layout asks for advances
@@ -1949,14 +1951,19 @@ impl Compiler<'_> {
                     .and_then(super::shx::ShapeFont::load_bytes)
             }).unwrap_or_else(super::stroke_font::font);
             let lower = style.big_font_file.to_ascii_lowercase();
-            let encoding = if lower.contains("chineset") || lower.contains("big5") {
-                encoding_rs::BIG5
-            } else if lower.contains("extfont") || lower.contains("shift") {
-                encoding_rs::SHIFT_JIS
-            } else if lower.contains("whg") || lower.contains("korean") {
-                encoding_rs::EUC_KR
-            } else {
-                encoding_rs::GBK
+            let catalog_encoding = self.font_encodings.iter().find_map(|(name, value)| {
+                let requested = lower_file_name(&style.big_font_file);
+                (lower_file_name(name) == requested).then_some(value.as_str())
+            });
+            let encoding = match catalog_encoding.map(str::to_ascii_lowercase).as_deref() {
+                Some("gbk" | "gb2312" | "cp936") => encoding_rs::GBK,
+                Some("big5" | "big5-hkscs" | "cp950") => encoding_rs::BIG5,
+                Some("shift_jis" | "shift-jis" | "sjis" | "cp932") => encoding_rs::SHIFT_JIS,
+                Some("euc-kr" | "euckr" | "cp949") => encoding_rs::EUC_KR,
+                _ if lower.contains("chineset") || lower.contains("big5") => encoding_rs::BIG5,
+                _ if lower.contains("extfont") || lower.contains("shift") => encoding_rs::SHIFT_JIS,
+                _ if lower.contains("whg") || lower.contains("korean") => encoding_rs::EUC_KR,
+                _ => encoding_rs::GBK,
             };
             return Some(FaceFont::ShapeWithBig {
                 primary,

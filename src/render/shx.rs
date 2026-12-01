@@ -71,6 +71,28 @@ impl ShapeFont {
         self.shapes.contains_key(&number)
     }
 
+    /// Resolve a Unicode character to a single-byte Western SHX shape.
+    ///
+    /// DXF strings are Unicode by the time they reach the renderer, but
+    /// legacy SHX directories still use the drawing's one-byte code page.
+    /// Try the Unicode value when it is already in the SHX range, then the
+    /// Windows-1252 byte used by common Western CAD drawings.
+    pub(crate) fn western_glyph_number(&self, ch: char) -> Option<u16> {
+        let scalar = ch as u32;
+        if scalar <= u16::MAX as u32 && self.contains_number(scalar as u16) {
+            return Some(scalar as u16);
+        }
+        let character = ch.to_string();
+        let (encoded, _, had_errors) = encoding_rs::WINDOWS_1252.encode(&character);
+        if !had_errors && encoded.len() == 1 {
+            let number = encoded[0] as u16;
+            if self.contains_number(number) {
+                return Some(number);
+            }
+        }
+        None
+    }
+
     pub(crate) fn glyph(&self, number: u16) -> (Vec<Vec<Vector2>>, f64) {
         self.glyph_with_orientation(number, false)
     }

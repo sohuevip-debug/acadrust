@@ -1953,8 +1953,11 @@ impl Compiler<'_> {
             let primary = primary_shape.unwrap_or_else(|| fallback.clone());
             let lower = style.big_font_file.to_ascii_lowercase();
             let catalog_encoding = self.font_encodings.iter().find_map(|(name, value)| {
-                let requested = lower_file_name(&style.big_font_file);
-                (lower_file_name(name) == requested).then_some(value.as_str())
+                let requested = std::path::Path::new(&style.big_font_file)
+                    .file_stem().unwrap_or_default().to_string_lossy();
+                let candidate = std::path::Path::new(name)
+                    .file_stem().unwrap_or_default().to_string_lossy();
+                candidate.eq_ignore_ascii_case(&requested).then_some(value.as_str())
             });
             let encoding = match catalog_encoding.map(str::to_ascii_lowercase).as_deref() {
                 Some("gbk" | "gb2312" | "cp936") => encoding_rs::GBK,
@@ -2203,7 +2206,7 @@ impl Compiler<'_> {
                     if ch.is_ascii() {
                         primary.glyph_for_char(ch).1
                     } else {
-                        fallback.glyph_for_char(ch).1 * primary.above() / fallback.above()
+                        fallback.glyph_for_char('?').1 * primary.above() / fallback.above()
                     }
                 }).sum::<f64>();
                 advance * height / primary.above() * width_factor

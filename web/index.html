@@ -163,7 +163,9 @@
         // Resolve SHX primary and Big Font files independently. TrueType face
         // names are not treated as SHX filenames.
         const styles = targetViewer.text_style_info();
-        const requested = new Set(["simplex.shx"]);
+        // Load the standard Western fallback and GBK Big Font even when
+        // individual drawings do not explicitly name those fallback files.
+        const requested = new Set(["simplex.shx", "gbcbig.shx"]);
         for (let i = 0; i + 4 < styles.length; i += 5) {
           for (const name of [styles[i + 1], styles[i + 2]]) {
             const file = basename(name);

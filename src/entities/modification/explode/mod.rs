@@ -361,6 +361,31 @@ fn table_border_lines(
             entity.common.linetype_handle = border.line_type_handle;
         }
     }
+    if border.border_type == BorderType::Double
+        && border.override_flags.contains(BorderPropertyFlags::DOUBLE_LINE_SPACING)
+        && border.double_spacing.is_finite()
+        && border.double_spacing > 0.0
+    {
+        let tangent = (end - start).normalize();
+        let offset = normal.normalize().cross(&tangent).normalize()
+            * (border.double_spacing * 0.5);
+        let mut second = line_entity(start - offset, end - offset, 0.0, normal, common);
+        let mut first = line;
+        for candidate in [&mut first, &mut second] {
+            if let EntityType::Line(entity) = candidate {
+                if border.override_flags.contains(BorderPropertyFlags::COLOR) {
+                    entity.common.color = border.color;
+                }
+                if border.override_flags.contains(BorderPropertyFlags::LINE_WEIGHT) {
+                    entity.common.line_weight = border.line_weight;
+                }
+                if border.override_flags.contains(BorderPropertyFlags::LINE_TYPE) {
+                    entity.common.linetype_handle = border.line_type_handle;
+                }
+            }
+        }
+        return vec![first, second];
+    }
     vec![line]
 }
 

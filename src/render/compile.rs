@@ -2197,13 +2197,13 @@ impl Compiler<'_> {
                     if bytes.len() == 2 {
                         let number = u16::from_be_bytes([bytes[0], bytes[1]]);
                         if let Some(glyph) = big.as_ref().filter(|font| font.contains_number(number)) {
-                            return glyph.glyph(number).1;
+                            return glyph.glyph(number).1 * primary.above() / glyph.above();
                         }
                     }
                     if ch.is_ascii() {
                         primary.glyph_for_char(ch).1
                     } else {
-                        fallback.glyph_for_char(ch).1
+                        fallback.glyph_for_char(ch).1 * primary.above() / fallback.above()
                     }
                 }).sum::<f64>();
                 advance * height / primary.above() * width_factor

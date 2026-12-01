@@ -159,7 +159,7 @@ export class CadFontLoader {
       viewer.add_font_resource(result.entry.file, result.bytes, encoding);
       for (const alias of result.aliases) {
         if (fontKey(alias) !== fontKey(result.entry.file)) {
-          viewer.add_font_resource(alias, result.bytes, encoding);
+          viewer.add_font_alias(alias, result.entry.file);
         }
       }
       registered.add(fileKey);

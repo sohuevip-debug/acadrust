@@ -1994,8 +1994,8 @@ impl Compiler<'_> {
             }
         }
 
-        // The renderer stays vector-only: TTF-named styles use their mapped
-        // SHX face when available, otherwise simplex + the CJK BIGFONT chain.
+        // If no usable TrueType face was resolved, retain the vector SHX
+        // fallback chain so unsupported font resources never hide text.
         if primary_shape.is_some() || !big_fonts.is_empty() || configured_big || is_ttf_name(primary_name) {
             let western_fallback = self.font_data("simplex.shx")
                 .and_then(super::shx::ShapeFont::load_bytes)

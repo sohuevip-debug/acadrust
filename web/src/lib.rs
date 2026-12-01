@@ -5,6 +5,7 @@ use acadrust::render::{
     compile, CompileOptions, DisplaySpace, Renderer, RendererConfig, Scene, StandardVisualStyle,
     View, VisualStyleRequest,
 };
+use acadrust::io::import::{ColladaImporter, FbxImporter, GltfImporter, ObjImporter, StlImporter};
 use acadrust::{CadDocument, DwgReader, Vector3};
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
@@ -640,6 +641,7 @@ impl Viewer {
         file_name: String,
     ) -> Result<Viewer, JsValue> {
         let extension = file_name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+        let is_3d_model = !matches!(extension.as_str(), "dwg" | "dxf");
         let document = match extension.as_str() {
             "dxf" => {
                 let reader = acadrust::DxfReader::from_reader(Cursor::new(bytes))
@@ -649,13 +651,26 @@ impl Viewer {
             "dwg" => DwgReader::from_stream(Cursor::new(bytes))
                 .read()
                 .map_err(js_error)?,
-            _ => return Err(js_error(format!("unsupported drawing format: .{extension}"))),
+            "stl" => StlImporter::from_bytes(bytes).import().map_err(js_error)?,
+            "dae" => ColladaImporter::from_bytes(bytes).import().map_err(js_error)?,
+            "obj" => ObjImporter::from_bytes(bytes).import().map_err(js_error)?,
+            "gltf" | "glb" => GltfImporter::from_bytes(bytes).import().map_err(js_error)?,
+            "fbx" => FbxImporter::from_bytes(bytes).import().map_err(js_error)?,
+            _ => return Err(js_error(format!(
+                "unsupported format: .{extension}; supported 3D formats are STL, DAE, OBJ, glTF/GLB and FBX"
+            ))),
         };
         let options = CompileOptions::default();
-        // SHX resources are resolved automatically by the browser viewer
-        // after reading the drawing's text-style table.
+        // DWG/DXF always start in plan view. Imported mesh formats start in
+        // an isometric camera; the file extension, not a UI mode switch,
+        // determines the viewing workflow.
         let scene = compile(&document, &options);
-        Self::from_parts(canvas, document, options, scene).await
+        let mut viewer = Self::from_parts(canvas, document, options, scene).await?;
+        if is_3d_model {
+            viewer.view.direction = Vector3::new(1.0, -1.0, 1.0).normalize();
+            viewer.fit()?;
+        }
+        Ok(viewer)
     }
 
     async fn from_parts(

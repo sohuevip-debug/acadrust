@@ -19,19 +19,15 @@ fn doc_with_arial_text() -> CadDocument {
 }
 
 #[test]
-fn ttf_bytes_in_font_files_produce_a_named_glyph_run() {
+fn ttf_bytes_in_font_files_render_as_vector_outlines() {
     let options = CompileOptions {
         font_files: vec![("Arial.TTF".to_string(), FONT.to_vec())],
         ..CompileOptions::default()
     };
     let scene = compile(&doc_with_arial_text(), &options);
-    assert_eq!(scene.glyphs.len(), 1, "{:?}", scene.skipped);
-    assert_eq!(scene.glyphs[0].font, "arial.ttf");
-    assert!(scene.glyphs[0].font_path.as_os_str().is_empty());
-    assert!(scene.strokes.is_empty());
-    let (name, bytes) = &scene.fonts[0];
-    assert_eq!(name, "arial.ttf");
-    assert_eq!(&bytes[..], FONT);
+    assert!(!scene.strokes.is_empty(), "TrueType glyph outlines should compile to vector strokes");
+    assert!(scene.glyphs.is_empty(), "the vector renderer must not defer text to a bitmap or browser font");
+    assert!(scene.missing_fonts.is_empty(), "{:?}", scene.missing_fonts);
 }
 
 #[test]

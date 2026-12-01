@@ -371,6 +371,13 @@ impl Viewer {
         }
     }
 
+    /// Register a logical font name as an alias of an already registered file.
+    /// This keeps large TrueType/WOFF buffers in memory only once.
+    pub fn add_font_alias(&mut self, alias: String, target: String) {
+        self.options.font_aliases.retain(|(existing, _)| !existing.eq_ignore_ascii_case(&alias));
+        self.options.font_aliases.push((alias, target));
+    }
+
     /// Recompile once after all automatic font resources have been registered.
     pub fn apply_font_resources(&mut self) -> Result<(), JsValue> {
         self.scene = compile(&self.document, &self.options);

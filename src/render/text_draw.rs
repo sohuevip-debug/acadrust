@@ -227,9 +227,15 @@ mod big_font_tests {
 
     #[test]
     fn western_missing_from_primary_uses_simplex_fallback() {
-        let primary = shape_font("*0,4,PRIMARY\n6,2,0,0\n");
+        let primary = shape_font(r#"*0,4,PRIMARY
+6,2,0,0
+"#);
         let simplex = shape_font(
-            "*0,4,SIMPLEX\n6,2,0,0\n*66,12,B\n1,8,(4,6),8,(4,-6),2,8,(2,0),0\n",
+            r#"*0,4,SIMPLEX
+6,2,0,0
+*66,12,B
+1,8,(4,6),8,(4,-6),2,8,(2,0),0
+"#,
         );
         let strokes = place_label_with_big_font(
             &primary,
@@ -244,11 +250,19 @@ mod big_font_tests {
     #[test]
     fn chinese_glyph_uses_gbk_big_font() {
         // GBK("中") is D6 D0, stored as the Big Font shape number 0xD6D0.
-        let primary = shape_font("*0,4,PRIMARY\n6,2,0,0\n");
+        let primary = shape_font(r#"*0,4,PRIMARY
+6,2,0,0
+"#);
         let big = shape_font(
-            "*0,4,BIG\n6,2,0,0\n*54992,12,CJK\n1,8,(4,6),8,(4,-6),2,8,(2,0),0\n",
+            r#"*0,4,BIG
+6,2,0,0
+*54992,12,CJK
+1,8,(4,6),8,(4,-6),2,8,(2,0),0
+"#,
         );
-        let simplex = shape_font("*0,4,SIMPLEX\n6,2,0,0\n");
+        let simplex = shape_font(r#"*0,4,SIMPLEX
+6,2,0,0
+"#);
         let strokes = place_label_with_big_font(
             &primary,
             Some(&big),
@@ -261,9 +275,15 @@ mod big_font_tests {
 
     #[test]
     fn missing_chinese_big_font_glyph_is_not_replaced_with_question_mark() {
-        let primary = shape_font("*0,4,PRIMARY\n6,2,0,0\n");
+        let primary = shape_font(r#"*0,4,PRIMARY
+6,2,0,0
+"#);
         let simplex = shape_font(
-            "*0,4,SIMPLEX\n6,2,0,0\n*63,12,QUESTION\n1,8,(4,6),8,(4,-6),2,8,(2,0),0\n",
+            r#"*0,4,SIMPLEX
+6,2,0,0
+*63,12,QUESTION
+1,8,(4,6),8,(4,-6),2,8,(2,0),0
+"#,
         );
         let strokes = place_label_with_big_font(
             &primary,

@@ -23,18 +23,8 @@
       .side-panel.open { display: block; }
       #layers { left: 16px; }
       #properties { right: 16px; }
-      #assembly { left: 16px; display: none !important; }
-      #toggle-assembly, #assembly { display: none !important; }
       #layer-search { width: 100%; max-width: none; margin: 4px 0 8px; padding: 8px 10px; border: 1px solid #dfe5e8; border-radius: 8px; background: #fff; font-size: 13px; }
       .panel-hint { margin: 0 0 6px; color: #84929a; font-size: 11px; }
-      .assembly-node { display: block; width: 100%; padding: 7px 6px; border: 0; border-bottom: 1px solid #edf0f2; background: transparent; text-align: left; color: #465965; font-size: 12px; }
-      .assembly-children { margin: 0; padding: 0 0 0 12px; list-style: none; }
-      .assembly-row { display: flex; align-items: center; gap: 4px; min-height: 30px; }
-      .assembly-toggle { width: 22px; min-width: 22px; padding: 2px; border: 0; background: transparent; color: #82929b; }
-      .assembly-toggle:disabled { visibility: hidden; }
-      .assembly-select { flex: 1; min-width: 0; overflow-wrap: anywhere; text-align: left; padding: 5px 4px; border: 0; background: transparent; font-size: 12px; }
-      .assembly-meta { color: #8a98a1; font-size: 11px; }
-      .assembly-node:hover { background: #edf3f6; color: #28749a; }
       .side-panel h2 { margin: 0 0 12px; font-size: 14px; font-weight: 650; }
       .layer-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; padding: 7px 2px; border-bottom: 1px solid #edf0f2; }
       .layer-name { overflow-wrap: anywhere; }
@@ -63,9 +53,6 @@
     <aside id="layers" class="side-panel"><h2>图层</h2><input id="layer-search" type="search" placeholder="搜索图层名称" aria-label="搜索图层名称"><div id="layer-count" class="panel-hint"></div><div id="layer-list">加载图纸后显示图层</div></aside>
     <aside id="properties" class="side-panel"><h2>实体属性</h2><div id="property-list">选择实体后显示属性</div></aside>
     <div id="view-options">
-      <label>视觉样式<select id="visual-style" disabled>
-        <option value="ActiveViewport">当前视口</option><option value="2dWireframe">二维线框</option>
-      </select></label>
       <label>布局<select id="layout" disabled title="切换模型空间和图纸布局"><option value="Model">模型</option></select></label>
     </div>
     <nav id="bottom-toolbar" aria-label="图纸工具">
@@ -96,7 +83,6 @@
       const measureOverlay = document.querySelector("#measure-overlay");
       const measureContext = measureOverlay.getContext("2d");
       const fileInput = document.querySelector("#file");
-      const styleInput = document.querySelector("#visual-style");
       const layoutInput = document.querySelector("#layout");
       const fitButton = document.querySelector("#fit");
       const zoomInButton = document.querySelector("#zoom-in");
@@ -290,7 +276,6 @@
         else if (shown === 0) layerList.textContent = "没有匹配的图层";
       };
       const setControlsEnabled = (enabled) => {
-        styleInput.disabled = !enabled;
         layoutInput.disabled = !enabled || layoutInput.options.length < 2;
         fitButton.disabled = !enabled;
         zoomInButton.disabled = !enabled;
@@ -588,17 +573,53 @@
             if (drawing) setStatus(`${drawing.name} on ${name}`);
         }
       });
-      styleInput.addEventListener("change", () => {
-        const name = styleInput.value;
-        withViewer((active) => active.set_visual_style(name));
-        if (drawing) setStatus(`${drawing.name} rendered in ${styleInput.options[styleInput.selectedIndex].text}`);
-      });
       addEventListener("keydown", (event) => {
-        if (measuring === "area" && event.key === "Enter") { event.preventDefault(); finishAreaMeasurement(); return; }
-        if (event.key !== "Escape") return;
-        if(measuring){measuring=null;measurePoints=[];measureButton.classList.remove("active");measureAreaButton.classList.remove("active");canvas.style.cursor="default";drawMeasurements();setStatus("已退出测量");return;}
-        if (!viewer) return;
-        if (withViewer((active) => active.clear_selection())) { refreshProperties(); setStatus("Selection cleared"); }
+        const target = event.target;
+        const typing = target instanceof HTMLElement &&
+          (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+        if (typing && event.key !== "Escape") return;
+        if (event.ctrlKey && event.key.toLowerCase() === "o") {
+          event.preventDefault();
+          fileInput.click();
+          return;
+        }
+        if (measuring === "area" && event.key === "Enter") {
+          event.preventDefault();
+          finishAreaMeasurement();
+          return;
+        }
+        if (event.key === "Escape") {
+          if (measuring) {
+            measuring = null;
+            measurePoints = [];
+            measureButton.classList.remove("active");
+            measureAreaButton.classList.remove("active");
+            canvas.style.cursor = "default";
+            drawMeasurements();
+            setStatus("已退出测量");
+            return;
+          }
+          if (viewer && withViewer((active) => active.clear_selection())) {
+            refreshProperties();
+            setStatus("已清除选择");
+          }
+          return;
+        }
+        if (!viewer || event.ctrlKey || event.altKey || event.metaKey) return;
+        const key = event.key.toLowerCase();
+        if (key === "f" || key === "home") {
+          event.preventDefault();
+          measureAnnotations = [];
+          measurePoints = [];
+          drawMeasurements();
+          withViewer((active) => active.fit());
+        } else if (key === "+" || key === "=") {
+          event.preventDefault();
+          withViewer((active) => active.zoom_at(0.8, canvas.width / 2, canvas.height / 2));
+        } else if (key === "-" || key === "_") {
+          event.preventDefault();
+          withViewer((active) => active.zoom_at(1.25, canvas.width / 2, canvas.height / 2));
+        }
       });
       layerSearch.addEventListener("input", refreshLayers);
       openDrawingButton.addEventListener("click", () => fileInput.click());
@@ -664,7 +685,6 @@
       await init(
         new URL(`./pkg/acadrust_wasm_viewer_bg.wasm?v=${pkgVersion}`, import.meta.url),
       );
-      drawGizmo();
       resizeCanvas();
     </script>
   </body>

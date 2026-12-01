@@ -17,6 +17,7 @@
       #file { display: none; }
       #status { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); z-index: 4; max-width: min(80vw, 760px); padding: 7px 12px; border-radius: 18px; background: rgba(255,255,255,.86); color: #687780; box-shadow: 0 2px 12px #24313a12; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
       #canvas { display: block; width: 100vw; height: 100vh; touch-action: none; cursor: default; }
+      #measure-overlay { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 1; }
       .side-panel { display: none; position: fixed; top: 16px; bottom: 94px; width: min(300px, 82vw); overflow: auto; padding: 14px; background: rgba(255,255,255,.96); border: 1px solid #e1e6e9; border-radius: 12px; box-shadow: 0 8px 28px #1d29331a; z-index: 3; }
       .side-panel.open { display: block; }
       #layers { left: 16px; }
@@ -47,6 +48,7 @@
     <input id="file" type="file" accept=".dwg,.dxf">
     <span id="status">打开 DWG / DXF 图纸开始浏览</span>
     <canvas id="canvas" width="1600" height="1000"></canvas>
+    <canvas id="measure-overlay" width="1600" height="1000" aria-hidden="true"></canvas>
     <aside id="layers" class="side-panel"><h2>图层</h2><div id="layer-list">加载图纸后显示图层</div></aside>
     <aside id="properties" class="side-panel"><h2>实体属性</h2><div id="property-list">选择实体后显示属性</div></aside>
     <div id="viewcube" title="拖动旋转视角，点击切换方向">
@@ -68,7 +70,8 @@
       <button class="tool-button" id="open-drawing" type="button" title="打开 DWG / DXF"><span class="tool-icon">▱</span><span>打开</span></button>
       <button class="tool-button" id="mode-2d" type="button" title="切换到俯视二维视图"><span class="tool-icon">▦</span><span>二维</span></button>
       <button class="tool-button" id="mode-3d" type="button" title="切换到等轴测三维视图"><span class="tool-icon">◇</span><span>三维</span></button>
-      <button class="tool-button" id="measure" type="button" disabled title="依次点击两个点测量距离"><span class="tool-icon">⌁</span><span>测量</span></button>
+      <button class="tool-button" id="measure" type="button" disabled title="依次点击两个点测量距离"><span class="tool-icon">⌁</span><span>距离</span></button>
+      <button class="tool-button" id="measure-area" type="button" disabled title="依次点击多边形顶点，按 Enter 完成面积测量"><span class="tool-icon">▱</span><span>面积</span></button>
       <button class="tool-button" id="fit" type="button" disabled title="全图显示"><span class="tool-icon">⛶</span><span>全图</span></button>
       <button class="tool-button" id="rotate-left" type="button" disabled title="向左旋转"><span class="tool-icon">↶</span><span>左旋</span></button>
       <button class="tool-button" id="rotate-right" type="button" disabled title="向右旋转"><span class="tool-icon">↷</span><span>右旋</span></button>
@@ -89,11 +92,14 @@
       );
 
       const canvas = document.querySelector("#canvas");
+      const measureOverlay = document.querySelector("#measure-overlay");
+      const measureContext = measureOverlay.getContext("2d");
       const fileInput = document.querySelector("#file");
       const styleInput = document.querySelector("#visual-style");
       const layoutInput = document.querySelector("#layout");
       const fitButton = document.querySelector("#fit");
       const measureButton = document.querySelector("#measure");
+      const measureAreaButton = document.querySelector("#measure-area");
       const rotateLeft = document.querySelector("#rotate-left");
       const rotateRight = document.querySelector("#rotate-right");
       const status = document.querySelector("#status");
@@ -113,8 +119,9 @@
       let resizeFrame = 0;
       let navAnim = 0;
       let drag = null;
-      let measuring = false;
+      let measuring = null;
       let measurePoints = [];
+      let measureAnnotations = [];
 
       const setStatus = (message) => { status.textContent = message; };
 
@@ -268,7 +275,8 @@
         layoutInput.disabled = !enabled || layoutInput.options.length < 2;
         fitButton.disabled = !enabled;
         measureButton.disabled = !enabled;
-        if (!enabled) { measuring = false; measurePoints = []; measureButton.classList.remove("active"); }
+        measureAreaButton.disabled = !enabled;
+        if (!enabled) { measuring = null; measurePoints = []; measureAnnotations = []; measureButton.classList.remove("active"); measureAreaButton.classList.remove("active"); drawMeasurements(); }
         rotateLeft.disabled = !enabled;
         rotateRight.disabled = !enabled;
         mode2dButton.disabled = !enabled;
@@ -327,9 +335,12 @@
         const scale = window.devicePixelRatio || 1;
         const width = Math.max(1, Math.round(canvas.clientWidth * scale));
         const height = Math.max(1, Math.round(canvas.clientHeight * scale));
-        if (canvas.width === width && canvas.height === height) return;
-        canvas.width = width;
-        canvas.height = height;
+        if (canvas.width === width && canvas.height === height) {
+          if (measureOverlay.width !== width || measureOverlay.height !== height) { measureOverlay.width = width; measureOverlay.height = height; drawMeasurements(); }
+          return;
+        }
+        canvas.width = width; canvas.height = height;
+        measureOverlay.width = width; measureOverlay.height = height;
         if (viewer) {
           try {
             viewer.resize(width, height);
@@ -345,6 +356,25 @@
         resizeFrame = requestAnimationFrame(resizeCanvas);
       };
 
+      const drawMeasurements = () => {
+        const ctx = measureContext, scale = window.devicePixelRatio || 1;
+        ctx.clearRect(0, 0, measureOverlay.width, measureOverlay.height);
+        const path = (pts, close, dashed) => { if (!pts.length) return; ctx.beginPath(); ctx.setLineDash(dashed ? [7*scale,5*scale] : []); ctx.moveTo(pts[0].x,pts[0].y); for(let i=1;i<pts.length;i++)ctx.lineTo(pts[i].x,pts[i].y); if(close)ctx.closePath(); ctx.stroke(); ctx.setLineDash([]); };
+        const dot = p => { ctx.beginPath(); ctx.arc(p.x,p.y,4*scale,0,Math.PI*2); ctx.fill(); ctx.stroke(); };
+        const label = (p,value) => { ctx.font="600 "+(13*scale)+"px system-ui,sans-serif"; const pad=6*scale,w=ctx.measureText(value).width+pad*2,h=24*scale; ctx.fillStyle="rgba(255,255,255,.95)"; ctx.strokeStyle="rgba(37,112,151,.35)"; ctx.lineWidth=scale; ctx.beginPath(); ctx.roundRect(p.x+10*scale,p.y-h-8*scale,w,h,6*scale); ctx.fill(); ctx.stroke(); ctx.fillStyle="#245f7d"; ctx.fillText(value,p.x+10*scale+pad,p.y-14*scale); };
+        ctx.lineWidth=2*scale; ctx.lineCap="round"; ctx.lineJoin="round"; ctx.strokeStyle="#2385b4"; ctx.fillStyle="#fff";
+        for(const item of measureAnnotations){path(item.points,item.kind==="area",false);item.points.forEach(dot);label(item.labelPoint,item.label);}
+        if(measurePoints.length){path(measurePoints.map(p=>p.screen),measuring==="area"&&measurePoints.length>2,true);measurePoints.forEach(p=>dot(p.screen));}
+      };
+      const finishAreaMeasurement = () => {
+        if(measuring!=="area"||measurePoints.length<3){setStatus("面积测量至少需要三个顶点");return;}
+        const pts=measurePoints.map(p=>p.world),o=pts[0],c=[0,0,0];
+        for(let i=1;i+1<pts.length;i++){const a=pts[i].map((v,j)=>v-o[j]),b=pts[i+1].map((v,j)=>v-o[j]);c[0]+=a[1]*b[2]-a[2]*b[1];c[1]+=a[2]*b[0]-a[0]*b[2];c[2]+=a[0]*b[1]-a[1]*b[0];}
+        const area=Math.hypot(c[0],c[1],c[2])/2,screen=measurePoints.map(p=>p.screen);
+        const center=screen.reduce((sum,p)=>({x:sum.x+p.x/screen.length,y:sum.y+p.y/screen.length}),{x:0,y:0});
+        measureAnnotations.push({kind:"area",points:screen,label:"面积："+area.toFixed(4),labelPoint:center});
+        measurePoints=[];drawMeasurements();setStatus("面积："+area.toFixed(4)+" 平方图形单位");
+      };
       const canvasPoint = (event) => {
         const rect = canvas.getBoundingClientRect();
         return {
@@ -407,6 +437,7 @@
         const delta = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaMode === 2 ? event.deltaY * canvas.clientHeight : event.deltaY;
         const factor = Math.pow(0.9, Math.max(-12, Math.min(12, delta / 100)));
         withViewer((active) => active.zoom_at(factor, point.x, point.y));
+        if(measureAnnotations.length){measureAnnotations=[];measurePoints=[];drawMeasurements();}
       }, { passive: false });
 
       const pickTolerance = () => 4 * (window.devicePixelRatio || 1);
@@ -431,22 +462,17 @@
         const point = canvasPoint(event);
         if (measuring) {
           try {
-            const world = viewer.screen_to_view_plane(point.x, point.y);
-            if (!Array.isArray(world) || world.length < 3) throw new Error("坐标转换失败");
-            measurePoints.push(world);
-            if (measurePoints.length === 1) {
-              setStatus("已选第一个测量点，请点击第二个点");
-              return;
-            }
-            const [a, b] = measurePoints;
-            const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
-            const distance = Math.hypot(dx, dy, dz);
-            setStatus(`距离：${distance.toFixed(4)} 图形单位（视平面测量）`);
-            measurePoints = [];
-          } catch (error) {
-            console.error(error);
-            setStatus(`测量失败：${error}`);
-          }
+            const world=viewer.screen_to_view_plane(point.x,point.y);
+            if(!Array.isArray(world)||world.length<3)throw new Error("坐标转换失败");
+            measurePoints.push({world,screen:point});
+            if(measuring==="distance"&&measurePoints.length===2){
+              const a=measurePoints[0].world,b=measurePoints[1].world,d=Math.hypot(b[0]-a[0],b[1]-a[1],b[2]-a[2]);
+              const labelPoint={x:(measurePoints[0].screen.x+measurePoints[1].screen.x)/2,y:(measurePoints[0].screen.y+measurePoints[1].screen.y)/2};
+              measureAnnotations.push({kind:"distance",points:measurePoints.map(p=>p.screen),label:"距离："+d.toFixed(4),labelPoint});
+              setStatus("距离："+d.toFixed(4)+" 图形单位（视平面测量）");measurePoints=[];
+            }else{setStatus(measuring==="area"?"已选 "+measurePoints.length+" 个顶点，按 Enter 完成面积测量":"已选第一个测量点，请点击第二个点");}
+            drawMeasurements();
+          }catch(error){console.error(error);setStatus("测量失败："+error);}
           return;
         }
         let handle = null;
@@ -504,6 +530,7 @@
           withViewer((active) => active.pan(dx, dy));
         }
         if (drag.mode !== "pan") drawGizmo();
+        if(measureAnnotations.length){measureAnnotations=[];measurePoints=[];drawMeasurements();}
       });
 
       const endDrag = (event, allowSelect) => {
@@ -538,23 +565,17 @@
       });
       addEventListener("keydown", (event) => {
         if (event.key !== "Escape") return;
-        if (measuring) {
-          measuring = false; measurePoints = []; measureButton.classList.remove("active"); canvas.style.cursor = "default";
-          setStatus("已退出测量"); return;
-        }
+        if(measuring==="area"&&event.key==="Enter"){finishAreaMeasurement();return;}
+        if(measuring){measuring=null;measurePoints=[];measureButton.classList.remove("active");measureAreaButton.classList.remove("active");canvas.style.cursor="default";drawMeasurements();setStatus("已退出测量");return;}
         if (!viewer) return;
         if (withViewer((active) => active.clear_selection())) { refreshProperties(); setStatus("Selection cleared"); }
       });
       openDrawingButton.addEventListener("click", () => fileInput.click());
-      measureButton.addEventListener("click", () => {
-        measuring = !measuring;
-        measurePoints = [];
-        measureButton.classList.toggle("active", measuring);
-        canvas.style.cursor = measuring ? "crosshair" : "default";
-        setStatus(measuring ? "距离测量：依次点击两个点，按 Esc 退出" : "已退出测量");
-      });
+      measureButton.addEventListener("click",()=>{measuring=measuring==="distance"?null:"distance";measurePoints=[];measureButton.classList.toggle("active",measuring==="distance");measureAreaButton.classList.toggle("active",measuring==="area");canvas.style.cursor=measuring?"crosshair":"default";drawMeasurements();setStatus(measuring?"距离测量：依次点击两个点，按 Esc 退出":"已退出测量");});
+      measureAreaButton.addEventListener("click",()=>{measuring=measuring==="area"?null:"area";measurePoints=[];measureButton.classList.toggle("active",measuring==="distance");measureAreaButton.classList.toggle("active",measuring==="area");canvas.style.cursor=measuring?"crosshair":"default";drawMeasurements();setStatus(measuring?"面积测量：依次点击多边形顶点，按 Enter 完成，Esc 退出":"已退出测量");});
       mode2dButton.addEventListener("click", () => {
         stopGizmoAnim();
+        measureAnnotations=[];measurePoints=[];drawMeasurements();
         if (withViewer((active) => active.set_view_direction(0, 0, 1))) {
           drawGizmo();
           mode2dButton.classList.add("active");
@@ -563,6 +584,7 @@
       });
       mode3dButton.addEventListener("click", () => {
         stopGizmoAnim();
+        measureAnnotations=[];measurePoints=[];drawMeasurements();
         if (withViewer((active) => active.set_view_direction(1, -1, 1))) {
           drawGizmo();
           mode3dButton.classList.add("active");

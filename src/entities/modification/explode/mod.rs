@@ -793,4 +793,24 @@ mod table_render_tests {
             .count();
         assert_eq!(line_count, 12, "non-empty text is not evidence of a merged row");
     }
+
+    #[test]
+    fn cell_background_override_emits_a_solid_hatch() {
+        let mut table = Table::new(Vector3::ZERO, 1, 1);
+        let mut style = CellStyle::new();
+        style.fill_enabled = true;
+        style.property_flags |= CellStylePropertyFlags::BACKGROUND_COLOR;
+        style.background_color = crate::types::Color::RED;
+        table.rows[0].cells[0].style = Some(style);
+
+        let parts = explode_table(&table);
+        let backgrounds = parts.iter().filter_map(|part| match part {
+            EntityType::Hatch(hatch) => Some(hatch),
+            _ => None,
+        }).collect::<Vec<_>>();
+        assert_eq!(backgrounds.len(), 1);
+        assert!(backgrounds[0].is_solid);
+        assert_eq!(backgrounds[0].common.color, crate::types::Color::RED);
+        assert_eq!(backgrounds[0].paths.len(), 1);
+    }
 }

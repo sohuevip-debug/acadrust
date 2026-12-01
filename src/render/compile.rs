@@ -2160,17 +2160,51 @@ impl Compiler<'_> {
                     && cursor + chunk_advance + advance > wrap_width
                     && (cursor + chunk_advance) > 1e-9
                 {
-                    if !chunk.is_empty() {
-                        let mut piece = text.clone();
-                        piece.value = std::mem::take(&mut chunk);
-                        piece.insertion_point = chunk_start;
-                        piece.alignment_point = None;
-                        laid_out.push(EntityType::Text(piece));
+                    // Prefer a word boundary when the current span contains
+                    // one. CJK text without spaces still wraps at glyph
+                    // boundaries, while Latin words remain intact whenever
+                    // they fit on a line.
+                    let split_at = chunk
+                        .char_indices()
+                        .rev()
+                        .find(|(_, previous)| previous.is_whitespace())
+                        .map(|(index, _)| index);
+                    if let Some(split_at) = split_at {
+                        let mut remainder = chunk.split_off(split_at);
+                        let prefix = chunk.trim_end().to_string();
+                        remainder = remainder.trim_start().to_string();
+                        if !prefix.is_empty() {
+                            let mut piece = text.clone();
+                            piece.value = prefix;
+                            piece.insertion_point = chunk_start;
+                            piece.alignment_point = None;
+                            laid_out.push(EntityType::Text(piece));
+                        }
+                        line_y -= line_spacing;
+                        cursor = 0.0;
+                        chunk_start = row_start + y_axis * line_y;
+                        chunk = remainder;
+                        chunk_advance = chunk
+                            .chars()
+                            .map(|previous| {
+                                let mut glyph = text.clone();
+                                glyph.value = previous.to_string();
+                                self.text_advance(&glyph).max(0.0)
+                            })
+                            .sum();
+                    } else {
+                        if !chunk.is_empty() {
+                            let mut piece = text.clone();
+                            piece.value = std::mem::take(&mut chunk);
+                            piece.insertion_point = chunk_start;
+                            piece.alignment_point = None;
+                            laid_out.push(EntityType::Text(piece));
+                        }
+                        line_y -= line_spacing;
+                        cursor = 0.0;
+                        chunk_advance = 0.0;
+                        chunk_start = row_start + y_axis * line_y;
                     }
-                    cursor = 0.0;
-                    line_y -= line_spacing;
-                    chunk_advance = 0.0;
-                    chunk_start = row_start + y_axis * line_y;
                 }
                 if chunk.is_empty() {
                     chunk_start = row_start + y_axis * line_y + x_axis * cursor;

@@ -2,7 +2,7 @@
  * Browser-side CAD font catalog loader.
  *
  * The renderer remains Rust/WASM: this module only resolves CAD style names
- * through cad-data's fonts.json, downloads SHX resources, and registers their
+ * through cad-data's fonts.json, downloads SHX and TrueType resources, and registers their
  * bytes before the Rust scene is compiled.
  *
  * The loader follows the useful FontLoader/FontManager split from
@@ -147,7 +147,7 @@ export class CadFontLoader {
       try {
         return { ...item, bytes: await this.loadFile(item.entry) };
       } catch (error) {
-        console.warn(`Unable to load SHX font ${item.entry.file}`, error);
+        console.warn(`Unable to load CAD font ${item.entry.file}`, error);
         return { ...item, error };
       }
     }));

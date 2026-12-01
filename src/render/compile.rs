@@ -2076,8 +2076,8 @@ impl Compiler<'_> {
     /// non-empty anonymous block.  That block already contains the exact lines,
     /// arrow solids and text AutoCAD displays, including any custom arrowheads
     /// or text placement, so drawing it is the only way to match the editor
-    /// one-to-one.  Returns `false` when the block is missing or empty so the
-    /// caller can fall back to regenerating the geometry from the dimension.
+    /// one-to-one. Returns `false` when the block is missing, empty, or
+    /// produces no renderable primitives so the caller can regenerate it.
     fn draw_dimension_block(
         &mut self,
         dimension: &crate::entities::Dimension,

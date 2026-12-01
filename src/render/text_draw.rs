@@ -1,4 +1,4 @@
-//! Place SHX strokes and TrueType outline contours for a single-line label.
+//! Place SHX strokes for a single-line label.
 
 use crate::types::{Matrix3, Vector2, Vector3};
 
@@ -19,41 +19,6 @@ pub(crate) struct GlyphLabel<'a> {
     pub normal: Vector3,
     pub backward: bool,
     pub upside_down: bool,
-}
-
-/// Place TrueType outlines with ordered BIGFONT and simplex fallback faces.
-/// The TrueType cap height is the placement unit, matching AutoCAD's text-height
-/// convention; all fallback faces are normalized into that same coordinate space.
-pub(crate) fn place_label_with_ttf(
-    primary: &super::ttf::TtfFont,
-    big_fonts: &[(ShapeFont, &'static encoding_rs::Encoding)],
-    fallback: &ShapeFont,
-    label: &GlyphLabel<'_>,
-) -> Vec<Vec<Vector3>> {
-    place_label_with_glyph(
-        label,
-        primary.above(),
-        |ch| {
-            if let Some(glyph) = primary.glyph(ch) {
-                return (glyph.contours, glyph.advance);
-            }
-            if !ch.is_ascii() {
-                let character = ch.to_string();
-                for (font, encoding) in big_fonts {
-                    let encoded = encoding.encode(&character).0;
-                    if encoded.len() == 2 {
-                        let number = u16::from_be_bytes([encoded[0], encoded[1]]);
-                        if font.contains_number(number) {
-                            return normalized_glyph(font, number, primary.above());
-                        }
-                    }
-                }
-                return normalized_glyph(fallback, b'?' as u16, primary.above());
-            }
-            normalized_glyph(fallback, ch as u16, primary.above())
-        },
-        |number| fallback.glyph(number),
-    )
 }
 
 pub(crate) fn place_label(font: &ShapeFont, label: &GlyphLabel<'_>) -> Vec<Vec<Vector3>> {
@@ -277,20 +242,6 @@ mod big_font_tests {
             backward: false,
             upside_down: false,
         }
-    }
-
-    #[test]
-    fn true_type_font_is_rendered_as_vector_contours() {
-        let font = super::super::ttf::TtfFont::load_bytes(include_bytes!(
-            "../../tests/data/acadrust-test.ttf"
-        ))
-        .expect("test TTF should parse");
-        let fallback = shape_font(r#"*0,4,SIMPLEX
-6,2,0,0
-"#);
-        let strokes = place_label_with_ttf(&font, &[], &fallback, &label("AB"));
-        assert!(!strokes.is_empty(), "TTF text should produce vector contours");
-        assert!(strokes.iter().flatten().all(|point| point.x.is_finite() && point.y.is_finite()));
     }
 
     #[test]

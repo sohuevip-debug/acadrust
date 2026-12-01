@@ -481,7 +481,7 @@
           const nextViewer = await create_viewer_from_file(canvas, bytes, drawing.name);
           const loadedFonts = await installAutomaticFonts(nextViewer);
           if (serial !== loadSerial) return;
-          is3dModel = /\\.(stl|dae|obj|gltf|glb|fbx)$/i.test(drawing.name);
+          is3dModel = /\.(stl|dae|obj|gltf|glb|fbx)$/i.test(drawing.name);
           document.querySelector("#viewcube").style.display = is3dModel ? "block" : "none";
           const layout = populateLayouts(nextViewer.layout_names(), preferredLayout);
           if (layout === "Model") nextViewer.render();

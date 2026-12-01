@@ -276,11 +276,11 @@ fn parse_bigfont_metrics(codes: &[i16]) -> Option<BigFontMetrics> {
     while tail.first() == Some(&0) { tail = &tail[1..]; }
     let byte = |i: usize| tail.get(i).copied().map(|v| v as u8);
     let (base_up, base_down, height, width, vertical, extended, vertical_dual) = match tail.len() {
-        n if n >= 5 => { let h = byte(0)? as f64; (h, 0.0, h, byte(3)? as f64, byte(2)? != 0, true, false) }
+        n if n >= 5 => { let h = byte(0)? as f64; let mode = byte(2)?; (h, 0.0, h, byte(3)? as f64, mode != 0, true, mode == 2) }
         4 if byte(1)? == 0 && byte(3)? != 0 && byte(3)? != byte(0)? => {
-            let h = byte(0)? as f64; (h, 0.0, h, byte(3)? as f64, byte(2)? != 0, true, false)
+            let h = byte(0)? as f64; let mode = byte(2)?; (h, 0.0, h, byte(3)? as f64, mode != 0, true, mode == 2)
         }
-        4 => { let up=byte(0)? as f64; let down=byte(1)? as f64; (up,down,up+down,up+down,byte(2)?!=0,false,false) }
+        4 => { let up=byte(0)? as f64; let down=byte(1)? as f64; (up,down,up+down,up+down,byte(2)?!=0,false,byte(2)?==2) }
         // Regular BigFonts store [height, modes, 0]. Mode 2 enables
         // vertical/dual-orientation command 0x0E; it does NOT make the font
         // an extended BigFont. Extended fonts have an extra width field in
@@ -365,7 +365,7 @@ fn interpret_into(
                     let height = next(codes, &mut index) as u8 as f64 * pen.scale;
                     let number = u16::from_le_bytes([lo, hi]);
                     if let Some(shape) = font.shapes.get(&number) {
-                        let (nested, nested_advance) = interpret(font, &shape.codes, depth + 1);
+                        let (nested, _nested_advance) = interpret(font, &shape.codes, depth + 1);
                         let origin_x = pen.x;
                         let origin_y = pen.y;
                         let mut bounds = (
@@ -423,9 +423,11 @@ fn interpret_into(
             12 => draw_bulge_arc(pen, current, codes, &mut index),
             13 => draw_multiple_bulge_arcs(pen, current, codes, &mut index),
             14 => {
-                if !font.bigfont.map(|metrics| metrics.vertical_dual).unwrap_or(false) {
-                    skip_command(codes, &mut index, font.bigfont);
-                }
+                // The viewer currently lays text horizontally. SHX 0x0E
+                // means "process the next command only for vertical text";
+                // mode 2 merely says the BigFont supports both orientations.
+                // It does not mean this particular TEXT/MTEXT is vertical.
+                skip_command(codes, &mut index, font.bigfont);
             }
             code if code >= 16 => {
                 let length = ((code as u16) >> 4) as f64 * pen.scale;
@@ -679,6 +681,34 @@ mod tests {
         assert!(advance.is_finite());
         assert!((advance - 64.0).abs() < 1e-6, "BigFont cells advance by the font-record width");
         assert_eq!(content_start + 6 + 32, info_offset);
+    }
+
+    #[test]
+    fn bigfont_mode_two_skips_vertical_only_commands_in_horizontal_text() {
+        let mut shapes = HashMap::new();
+        // 0x0E gates the following displacement: horizontal text must skip
+        // (10,20), then draw only the final (3,4) vector.
+        shapes.insert(0x4e2d, ShapeDef {
+            codes: vec![1, 14, 8, 10, 20, 8, 3, 4, 0],
+        });
+        let font = ShapeFont {
+            above: 64.0,
+            shapes,
+            names: HashMap::new(),
+            bigfont: Some(BigFontMetrics {
+                height: 64.0,
+                width: 64.0,
+                base_up: 64.0,
+                base_down: 0.0,
+                extended: false,
+                vertical: true,
+                vertical_dual: true,
+            }),
+        };
+        let (strokes, _) = font.glyph(0x4e2d);
+        assert_eq!(strokes.len(), 1);
+        assert_eq!(strokes[0].first().copied(), Some(Vector2::new(0.0, 0.0)));
+        assert_eq!(strokes[0].last().copied(), Some(Vector2::new(3.0, 4.0)));
     }
 
     #[test]

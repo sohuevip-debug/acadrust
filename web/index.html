@@ -372,18 +372,18 @@
           else nextViewer.set_layout(layout);
           viewer = nextViewer;
           refreshLayers();
-            refreshProperties();
+          refreshProperties();
           setControlsEnabled(true);
-            setStatus(`${drawing.name} 已打开${layout === "Model" ? "" : `（布局 ${layout}）`}，自动匹配 ${loadedFonts} 个 SHX 字体`);
+          setStatus(`${drawing.name} 已打开${layout === "Model" ? "" : `（布局 ${layout}）`}，自动匹配 ${loadedFonts} 个 SHX 字体`);
         } catch (error) {
           if (serial === loadSerial) {
             console.error(error);
             viewer = null;
             refreshLayers();
-                refreshProperties();
+            refreshProperties();
             resetLayouts();
             setControlsEnabled(false);
-                setStatus(`图纸打开失败：${error}`);
+            setStatus(`图纸打开失败：${error}`);
           }
         }
       };

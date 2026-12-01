@@ -383,6 +383,9 @@ fn interpret(font: &ShapeFont, codes: &[i16], depth: u32) -> (Vec<Vec<Vector2>>,
                 let spec = next(codes, &mut index);
                 draw_octant(&mut pen, &mut current, radius, spec);
             }
+            11 => draw_fractional_arc(&mut pen, &mut current, codes, &mut index),
+            12 => draw_bulge_arc(&mut pen, &mut current, codes, &mut index),
+            13 => draw_multiple_bulge_arcs(&mut pen, &mut current, codes, &mut index),
             14 => {
                 if !font.bigfont.map(|m| m.vertical_dual).unwrap_or(false) {
                     skip_command(codes, &mut index);
@@ -454,6 +457,78 @@ fn draw_octant(pen: &mut Pen, current: &mut Vec<Vector2>, radius: f64, spec: i16
         let y = origin_y + radius * (angle.sin() - start.sin());
         move_pen(pen, current, x - pen.x, y - pen.y);
     }
+}
+
+fn draw_fractional_arc(pen: &mut Pen, current: &mut Vec<Vector2>, codes: &[i16], index: &mut usize) {
+    let start_offset = next(codes, index) as u8 as f64;
+    let end_offset = next(codes, index) as u8 as f64;
+    let high = next(codes, index) as u8 as f64;
+    let low = next(codes, index) as u8 as f64;
+    let radius = (high * 255.0 + low) * pen.scale;
+    let flag = next(codes, index);
+    let start_octant = ((flag as u16 & 0x70) >> 4) as f64;
+    let mut octants = (flag as u16 & 0x07) as f64;
+    if octants == 0.0 { octants = 8.0; }
+    if end_offset != 0.0 { octants -= 1.0; }
+    let direction = if flag < 0 { -1.0 } else { 1.0 };
+    let quarter = std::f64::consts::FRAC_PI_4;
+    let mut start = quarter * start_octant;
+    let mut end = start + quarter * octants;
+    start += quarter * start_offset / 256.0 * direction;
+    end += quarter * end_offset / 256.0 * direction;
+    if direction < 0.0 { end = start - (start - end).abs(); }
+    let center = Vector2::new(pen.x - radius * start.cos(), pen.y - radius * start.sin());
+    let span = end - start;
+    let steps = ((span.abs() / (std::f64::consts::PI / 18.0)).ceil() as usize).max(1);
+    for step in 1..=steps {
+        let angle = start + span * step as f64 / steps as f64;
+        let point = Vector2::new(center.x + radius * angle.cos(), center.y + radius * angle.sin());
+        if pen.down { current.push(point); }
+    }
+    pen.x = center.x + radius * end.cos();
+    pen.y = center.y + radius * end.sin();
+}
+
+fn draw_bulge_arc(pen: &mut Pen, current: &mut Vec<Vector2>, codes: &[i16], index: &mut usize) {
+    let dx = disp(next(codes, index)) * pen.scale;
+    let dy = disp(next(codes, index)) * pen.scale;
+    let bulge = disp(next(codes, index)) / 127.0;
+    draw_bulge_segment(pen, current, dx, dy, bulge);
+}
+
+fn draw_multiple_bulge_arcs(pen: &mut Pen, current: &mut Vec<Vector2>, codes: &[i16], index: &mut usize) {
+    while *index + 1 < codes.len() {
+        let dx = disp(next(codes, index)) * pen.scale;
+        let dy = disp(next(codes, index)) * pen.scale;
+        if dx == 0.0 && dy == 0.0 { break; }
+        let bulge = disp(next(codes, index)) / 127.0;
+        draw_bulge_segment(pen, current, dx, dy, bulge);
+    }
+}
+
+fn draw_bulge_segment(pen: &mut Pen, current: &mut Vec<Vector2>, dx: f64, dy: f64, bulge: f64) {
+    let start = Vector2::new(pen.x, pen.y);
+    let end = Vector2::new(pen.x + dx, pen.y + dy);
+    let chord = dx.hypot(dy);
+    if chord <= 1e-12 || bulge.abs() <= 1e-12 {
+        move_pen(pen, current, dx, dy);
+        return;
+    }
+    let sweep = 4.0 * bulge.atan();
+    let radius = chord * (1.0 + bulge * bulge) / (4.0 * bulge.abs());
+    let midpoint = Vector2::new((start.x + end.x) * 0.5, (start.y + end.y) * 0.5);
+    let offset = chord * (1.0 - bulge * bulge) / (4.0 * bulge);
+    let center = Vector2::new(midpoint.x - dy / chord * offset, midpoint.y + dx / chord * offset);
+    let start_angle = (start.y - center.y).atan2(start.x - center.x);
+    let steps = ((sweep.abs() / (std::f64::consts::PI / 18.0)).ceil() as usize).max(1);
+    if pen.down {
+        for step in 1..=steps {
+            let angle = start_angle + sweep * step as f64 / steps as f64;
+            current.push(Vector2::new(center.x + radius * angle.cos(), center.y + radius * angle.sin()));
+        }
+    }
+    pen.x = end.x;
+    pen.y = end.y;
 }
 
 fn skip_command(codes: &[i16], index: &mut usize) {

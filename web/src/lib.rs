@@ -17,6 +17,41 @@ fn js_error(error: impl std::fmt::Display) -> JsValue {
     JsValue::from_str(&error.to_string())
 }
 
+/// Append nested INSERT references for a block definition. The output is a
+/// flat, depth-tagged tree suitable for a lightweight 3D assembly browser.
+fn append_assembly_nodes(
+    document: &CadDocument,
+    block_name: &str,
+    depth: usize,
+    ancestors: &mut Vec<String>,
+    output: &mut Vec<String>,
+) {
+    if depth > 32 || output.len() >= 50_000 { return; }
+    let Some(record) = document.block_records.get(block_name) else { return; };
+    let handles = record.entity_handles.clone();
+    for handle in handles {
+        if output.len() >= 50_000 { break; }
+        let Some(acadrust::EntityType::Insert(insert)) = document.get_entity(handle) else { continue; };
+        let name = insert.block_name.clone();
+        let child = document.block_records.get(&name);
+        let children = child.map(|r| r.entity_handles.clone()).unwrap_or_default();
+        let child_count = children.iter().filter(|h| {
+            matches!(document.get_entity(**h), Some(acadrust::EntityType::Insert(_)))
+        }).count();
+        let external = child.is_some_and(|r| {
+            r.flags.is_xref || r.flags.is_xref_overlay || r.flags.is_external || !r.xref_path.is_empty()
+        });
+        let cycle = ancestors.iter().any(|item| item.eq_ignore_ascii_case(&name));
+        let state = if external { "external" } else if cycle { "cycle" } else { "normal" };
+        output.extend([depth.to_string(), name.clone(), handle.to_string(), child_count.to_string(), state.to_string()]);
+        if !external && !cycle && child_count > 0 && depth < 32 {
+            ancestors.push(name.clone());
+            append_assembly_nodes(document, &name, depth + 1, ancestors, output);
+            ancestors.pop();
+        }
+    }
+}
+
 /// A persistent browser viewer. The document and GPU resources stay alive so
 /// camera changes only update the camera uniform and redraw the existing scene.
 #[wasm_bindgen]
@@ -199,6 +234,43 @@ impl Viewer {
         names.push("Model".to_string());
         names.extend(layouts.into_iter().map(|(_, name)| name));
         names
+    }
+
+    /// Model-space INSERT hierarchy for the 3D-only assembly browser.
+    /// Each row contains depth, block name, INSERT handle, child count, and state.
+    pub fn assembly_tree(&self) -> Vec<String> {
+        let Some(model) = self.document.block_records.iter().find(|r| r.is_model_space()) else { return Vec::new(); };
+        let roots = model.entity_handles.clone();
+        let mut output = Vec::new();
+        for handle in roots {
+            let Some(acadrust::EntityType::Insert(insert)) = self.document.get_entity(handle) else { continue; };
+            let name = insert.block_name.clone();
+            let record = self.document.block_records.get(&name);
+            let children = record.map(|r| r.entity_handles.clone()).unwrap_or_default();
+            let child_count = children.iter().filter(|h| {
+                matches!(self.document.get_entity(**h), Some(acadrust::EntityType::Insert(_)))
+            }).count();
+            let external = record.is_some_and(|r| {
+                r.flags.is_xref || r.flags.is_xref_overlay || r.flags.is_external || !r.xref_path.is_empty()
+            });
+            output.extend(["0".to_string(), name.clone(), handle.to_string(), child_count.to_string(),
+                if external { "external".to_string() } else { "normal".to_string() }]);
+            if !external && child_count > 0 {
+                append_assembly_nodes(&self.document, &name, 1, &mut vec![name], &mut output);
+            }
+            if output.len() >= 50_000 { break; }
+        }
+        output
+    }
+
+    /// Select an entity by handle from the 3D assembly browser.
+    pub fn select_entity_by_handle(&mut self, handle_text: String) -> Result<(), JsValue> {
+        let raw = handle_text.trim().trim_start_matches("0x").trim_start_matches("0X");
+        let value = u64::from_str_radix(raw, 16).map_err(|_| js_error(format!("invalid entity handle: {handle_text}")))?;
+        let handle = acadrust::Handle::new(value);
+        if self.document.get_entity(handle).is_none() { return Err(js_error(format!("entity not found: {handle_text}"))); }
+        self.renderer.set_selection(Some(handle));
+        self.refresh_selection()
     }
 
     /// Select model space or a named layout tab and frame it.

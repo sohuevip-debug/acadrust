@@ -1720,12 +1720,8 @@ impl Compiler<'_> {
     ) {
         let effective_label = self.effective_label(label, style_name);
         let label = &effective_label;
-        if self.doc.header.quick_text_mode {
-            let points = world(anchor_transform, super::text_draw::quick_box(label));
-            let style = resolve_style(self.doc, entity.common(), frame, &self.visual, self.sheet);
-            self.emit_plain(&points, &[], style, source);
-            return;
-        }
+        // Always compile actual SHX strokes for viewing. Do not honor QTEXTMODE's
+        // placeholder boxes: they hide the drawing's real text content.
         let produced = match self.font_for(style_name) {
             None => None,
             Some(FaceFont::Shape(font)) => Some(PreparedLabel::Strokes(

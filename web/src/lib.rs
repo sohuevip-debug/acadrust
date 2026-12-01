@@ -409,6 +409,7 @@ impl Viewer {
             }
             DisplaySpace::Layout(trimmed.to_string())
         };
+        self.renderer.clear_selection();
         self.options.space = space;
         self.scene = compile(&self.document, &self.options);
         self.view = View::zoom_extents(&self.scene, self.config.width, self.config.height);
@@ -471,6 +472,7 @@ impl Viewer {
         } else {
             layer.thaw();
         }
+        self.renderer.clear_selection();
         self.scene = compile(&self.document, &self.options);
         self.renderer.prepare(
             &self.device,
@@ -502,6 +504,7 @@ impl Viewer {
         } else {
             layer.turn_off();
         }
+        self.renderer.clear_selection();
         self.scene = compile(&self.document, &self.options);
         self.renderer.prepare(
             &self.device,

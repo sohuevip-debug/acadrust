@@ -620,10 +620,12 @@ fn skip_command(
                     // the shared 0x8E/0x8F routines.
                     0
                 }
+            } else if unicode {
+                // Two-byte little-endian Unicode shape number.
+                2
             } else {
-                // The non-Unicode SHX form also has a one-byte subshape ID;
-                // Unicode SHX adds one more byte to its 16-bit ID.
-                if unicode { 1 } else { 1 }
+                // One-byte subshape number.
+                1
             }
         }
         8 | 10 => 2,

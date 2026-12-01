@@ -418,7 +418,7 @@
       };
 
       const resizeCanvas = () => {
-        const scale = Math.min(window.devicePixelRatio || 1, 1.5);
+        const scale = Math.min(window.devicePixelRatio || 1, 1.25);
         const width = Math.max(1, Math.round(canvas.clientWidth * scale));
         const height = Math.max(1, Math.round(canvas.clientHeight * scale));
         if (canvas.width === width && canvas.height === height) {

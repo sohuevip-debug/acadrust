@@ -159,6 +159,16 @@ impl Viewer {
         self.render()
     }
 
+    /// Primitive counts in the compiled scene and uploaded GPU buffers.
+    /// Order: strokes, fills, glyphs, pictures, fallbacks, skipped, GPU stroke instances, GPU fills, GPU surfaces.
+    pub fn render_stats(&self) -> Vec<u32> {
+        let (gpu_strokes, gpu_fills, gpu_surfaces) = self.renderer.primitive_counts();
+        vec![self.scene.strokes.len() as u32, self.scene.fills.len() as u32,
+            self.scene.glyphs.len() as u32, self.scene.pictures.len() as u32,
+            self.scene.fallbacks.len() as u32, self.scene.skipped.len() as u32,
+            gpu_strokes, gpu_fills, gpu_surfaces]
+    }
+
     /// Layout tabs in the drawing, in tab order. Model space is always first.
     pub fn layout_names(&self) -> Vec<String> {
         let mut layouts: Vec<(i16, String)> = self

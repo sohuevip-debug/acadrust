@@ -71,6 +71,8 @@
     <script type="module">
       // A dev server may serve cached artifacts after a rebuild. Version the
       // module URL so a fresh wasm-bindgen output is always picked up.
+      import { installAutomaticFonts } from "./src/font_loader.js";
+
       const pkgVersion = Date.now();
       const {
         default: init,
@@ -114,90 +116,6 @@
         if (!target) return;
         try { if (typeof target.free === "function") target.free(); }
         catch (error) { console.warn("Viewer resource cleanup failed", error); }
-      };
-
-      // Resolve referenced SHX files silently from the cad-data font index.
-      // Keep font loading local so drawings remain readable without network access.
-      // Assets are supplied in web/fonts/ (local workspace: cadviewer/web/fonts).
-      const fontIndexUrl = "./fonts/fonts.json";
-      const fontBaseUrl = "./fonts/";
-      let fontIndexPromise = null;
-      const basename = (value) => String(value || "").replaceAll("\\", "/").split("/").pop().toLowerCase();
-      const fontKey = (value) => basename(value)
-        .replace(/\.(shx|shp|ttf|ttc|otf)$/i, "")
-        .replace(/[\s_-]+/g, "")
-        .toLowerCase();
-      const loadFontIndex = () => {
-        if (!fontIndexPromise) {
-          fontIndexPromise = fetch(fontIndexUrl).then((response) => {
-            if (!response.ok) throw new Error(`font index HTTP ${response.status}`);
-            return response.json();
-          }).catch((error) => {
-            fontIndexPromise = null;
-            throw error;
-          });
-        }
-        return fontIndexPromise;
-      };
-      const installAutomaticFonts = async (targetViewer) => {
-        // Resolve every text-style name against the SHX catalog (including
-        // aliases from TTF-named styles); rendering itself is SHX-only.
-        const styles = targetViewer.text_style_info();
-        // Load the standard Western fallback and GBK Big Font even when
-        // individual drawings do not explicitly name those fallback files.
-        const requested = new Set(["simplex.shx", "gbcbig.shx"]);
-        for (let i = 0; i + 4 < styles.length; i += 5) {
-          for (const name of [styles[i + 1], styles[i + 2], styles[i + 3]]) {
-            const file = basename(name);
-            if (file && (!file.includes(".") || /\.(shx|shp|ttf|ttc|otf)$/i.test(file))) requested.add(file);
-          }
-        }
-        try {
-          const index = await loadFontIndex();
-          const entries = [];
-          for (const requestedName of requested) {
-            const key = fontKey(requestedName);
-            const entry = index.find((item) =>
-              item.type === "shx" &&
-              (fontKey(item.file) === key ||
-                (item.name || []).some((alias) => fontKey(alias) === key))
-            );
-            if (entry) {
-              let match = entries.find((item) => item.entry.file === entry.file);
-              if (!match) { match = { entry, aliases: [] }; entries.push(match); }
-              match.aliases.push(requestedName);
-            }
-          }
-          const results = await Promise.all(entries.map(async ({ entry, aliases }) => {
-            try {
-              const response = await fetch(fontBaseUrl + encodeURIComponent(entry.file));
-              if (!response.ok) return null;
-              return { entry, aliases, bytes: new Uint8Array(await response.arrayBuffer()) };
-            } catch (error) {
-              console.warn(`Unable to load SHX font ${entry.file}`, error);
-              return null;
-            }
-          }));
-          let loaded = 0;
-          for (const result of results) {
-            if (!result || result.bytes.length === 0) continue;
-            const encoding = result.entry.encoding || "";
-            targetViewer.add_font_resource(result.entry.file, result.bytes, encoding);
-            // Register the same SHX bytes under each DWG style name/alias.
-            // The compiler resolves the font name stored in the style table,
-            // which is not necessarily the catalog's physical filename.
-            for (const alias of result.aliases) {
-              targetViewer.add_font_resource(alias, result.bytes, encoding);
-            }
-            loaded++;
-          }
-          // Register the complete set before recompiling the first frame.
-          if (loaded) targetViewer.apply_font_resources();
-          return loaded;
-        } catch (error) {
-          console.warn("Automatic CAD font resolution failed; using simplex fallback.", error);
-          return 0;
-        }
       };
 
       const refreshProperties = (handle = null) => {

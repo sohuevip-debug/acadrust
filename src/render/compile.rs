@@ -1035,7 +1035,8 @@ impl Compiler<'_> {
                     normal: text.normal,
                     backward: text.generation_flags & 2 != 0,
                     upside_down: text.generation_flags & 4 != 0,
-                },
+                
+                    vertical_text: false,},
                 &text.style,
                 entity,
                 frame,
@@ -1067,7 +1068,8 @@ impl Compiler<'_> {
                         normal: attribute.normal,
                         backward: attribute.text_generation_flags & 2 != 0,
                         upside_down: attribute.text_generation_flags & 4 != 0,
-                    },
+                    
+                        vertical_text: false,},
                     &attribute.text_style,
                     entity,
                     frame,
@@ -1105,7 +1107,8 @@ impl Compiler<'_> {
                         normal: attribute.normal,
                         backward: attribute.text_generation_flags & 2 != 0,
                         upside_down: attribute.text_generation_flags & 4 != 0,
-                    },
+                    
+                        vertical_text: false,},
                     &attribute.text_style,
                     entity,
                     frame,
@@ -1129,7 +1132,8 @@ impl Compiler<'_> {
                     normal: shape.normal,
                     backward: false,
                     upside_down: false,
-                },
+                
+                    vertical_text: false,},
                 &shape.style_name,
                 entity,
                 frame,
@@ -1557,7 +1561,8 @@ impl Compiler<'_> {
                     normal: Vector3::UNIT_Z,
                     backward: false,
                     upside_down: false,
-                },
+                
+                    vertical_text: false,},
                 "Standard",
                 entity,
                 frame,
@@ -1774,7 +1779,8 @@ impl Compiler<'_> {
                 normal: label.normal,
                 backward: label.backward,
                 upside_down: label.upside_down,
-            };
+            
+                vertical_text: label.vertical_text,};
         };
         let entity_width = if label.width_factor == 0.0 {
             1.0
@@ -1801,7 +1807,8 @@ impl Compiler<'_> {
             normal: label.normal,
             backward: label.backward || style.flags.backward,
             upside_down: label.upside_down || style.flags.upside_down,
-        }
+        
+            vertical_text: style.is_vertical,}
     }
 
     fn font_for(&mut self, style_name: &str) -> Option<&FaceFont> {
@@ -2311,7 +2318,8 @@ impl Compiler<'_> {
                 normal: Vector3::UNIT_Z,
                 backward: false,
                 upside_down: false,
-            },
+            
+                vertical_text: false,},
             mark.style_name.as_ref(),
             entity,
             frame,
@@ -3333,7 +3341,8 @@ impl Compiler<'_> {
                             normal: text.normal,
                             backward: false,
                             upside_down: false,
-                        },
+                        
+                            vertical_text: false,},
                         "Standard",
                         entity,
                         frame,
@@ -3759,7 +3768,8 @@ impl Compiler<'_> {
                     normal: data.normal,
                     backward: false,
                     upside_down: false,
-                },
+                
+                    vertical_text: false,},
                 style_name,
                 entity,
                 frame,
@@ -3798,7 +3808,8 @@ impl Compiler<'_> {
                 normal: data.normal,
                 backward: false,
                 upside_down: false,
-            },
+            
+                vertical_text: false,},
             style_name,
             entity,
             frame,
@@ -6199,7 +6210,8 @@ pub fn glyph_run_strokes(run: &super::scene::GlyphRun) -> Vec<Stroke> {
         normal: Vector3::UNIT_Z,
         backward: run.backward,
         upside_down: run.upside_down,
-    };
+    
+        vertical_text: false,};
     let style = super::scene::Style {
         layer: String::new(),
         aci7: run.aci7,

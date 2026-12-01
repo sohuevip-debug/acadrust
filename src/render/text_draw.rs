@@ -39,8 +39,8 @@ pub(crate) fn place_label_with_big_font(
     encoding: &'static encoding_rs::Encoding,
     label: &GlyphLabel<'_>,
 ) -> Vec<Vec<Vector3>> {
-    let big_fonts: Vec<(&ShapeFont, &'static encoding_rs::Encoding)> =
-        big.into_iter().map(|font| (font, encoding)).collect();
+    let big_fonts: Vec<(ShapeFont, &'static encoding_rs::Encoding)> =
+        big.into_iter().map(|font| (font.clone(), encoding)).collect();
     place_label_with_big_fonts(primary, &big_fonts, fallback, label)
 }
 
@@ -52,7 +52,7 @@ pub(crate) fn place_label_with_big_font(
 /// cap-height before placement.
 pub(crate) fn place_label_with_big_fonts(
     primary: &ShapeFont,
-    big_fonts: &[(&ShapeFont, &'static encoding_rs::Encoding)],
+    big_fonts: &[(ShapeFont, &'static encoding_rs::Encoding)],
     fallback: &ShapeFont,
     label: &GlyphLabel<'_>,
 ) -> Vec<Vec<Vector3>> {

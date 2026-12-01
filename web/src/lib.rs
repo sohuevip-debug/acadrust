@@ -331,9 +331,25 @@ impl Viewer {
         bytes: Vec<u8>,
         font: Option<(String, Vec<u8>)>,
     ) -> Result<Viewer, JsValue> {
-        let document = DwgReader::from_stream(Cursor::new(bytes))
-            .read()
-            .map_err(js_error)?;
+        Self::create_inner_named(canvas, bytes, "drawing.dwg".to_string(), font).await
+    }
+
+    async fn create_inner_named(
+        canvas: HtmlCanvasElement,
+        bytes: Vec<u8>,
+        file_name: String,
+        font: Option<(String, Vec<u8>)>,
+    ) -> Result<Viewer, JsValue> {
+        let extension = file_name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+        let document = match extension.as_str() {
+            "dxf" => acadrust::DxfReader::from_reader(Cursor::new(bytes))
+                .and_then(|reader| reader.read())
+                .map_err(js_error)?,
+            "dwg" => DwgReader::from_stream(Cursor::new(bytes))
+                .read()
+                .map_err(js_error)?,
+            _ => return Err(js_error(format!("unsupported drawing format: .{extension}"))),
+        };
         let mut options = CompileOptions::default();
         if let Some(font) = font {
             options.font_files.push(font);
@@ -431,4 +447,27 @@ pub async fn create_viewer_with_font(
     font_bytes: Vec<u8>,
 ) -> Result<Viewer, JsValue> {
     Viewer::create_inner(canvas, bytes, Some((font_name, font_bytes))).await
+}
+
+
+/// Create a persistent viewer from a DWG or DXF byte buffer, selected by file name.
+#[wasm_bindgen]
+pub async fn create_viewer_from_file(
+    canvas: HtmlCanvasElement,
+    bytes: Vec<u8>,
+    file_name: String,
+) -> Result<Viewer, JsValue> {
+    Viewer::create_inner_named(canvas, bytes, file_name, None).await
+}
+
+/// Create a persistent viewer from a DWG or DXF byte buffer with a supplied SHX/SHP font.
+#[wasm_bindgen]
+pub async fn create_viewer_from_file_with_font(
+    canvas: HtmlCanvasElement,
+    bytes: Vec<u8>,
+    file_name: String,
+    font_name: String,
+    font_bytes: Vec<u8>,
+) -> Result<Viewer, JsValue> {
+    Viewer::create_inner_named(canvas, bytes, file_name, Some((font_name, font_bytes))).await
 }

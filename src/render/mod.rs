@@ -10,9 +10,9 @@
 //! including Realistic, Conceptual, Shades of Gray, Sketchy, and X-Ray.
 //! A custom style uses the object's face and edge fields.
 //!
-//! Text is rendered as vector geometry: SHX/SHP fonts produce stroke chains,
-//! while TrueType/OpenType fonts produce cached outline contours. No text
-//! bitmap atlas is generated. The [advance table](#stroke-font-advances) lists every
+//! Text is rendered only from SHX/SHP stroke geometry. Styles that name a
+//! TrueType face deliberately fall back to SHX (simplex for Western text and
+//! the configured Big Font for CJK); no text bitmap atlas is generated. The [advance table](#stroke-font-advances) lists every
 //! glyph, the Unicode scalar the renderer uses to select it, and the
 //! `data-advance` width used when that glyph is drawn in an SVG sheet.
 
@@ -36,7 +36,6 @@ mod stroke_font;
 mod style;
 mod tess;
 mod text_draw;
-mod ttf;
 mod visual_style;
 
 pub use compile::{glyph_run_strokes, FALLBACK_KINDS};
@@ -104,9 +103,6 @@ pub struct CompileOptions {
     /// Font files resolved by the host (for example, a browser font catalog).
     /// Names are matched against text-style font filenames.
     pub font_files: Vec<(String, Vec<u8>)>,
-    /// Logical font aliases mapped to one registered file, avoiding duplicate
-    /// copies of large TrueType/WOFF resources in browser memory.
-    pub font_aliases: Vec<(String, String)>,
     /// Optional character encodings supplied by the font catalog, keyed by
     /// font filename. Values use encoding_rs labels such as "gbk" or "big5".
     pub font_encodings: Vec<(String, String)>,
@@ -155,7 +151,6 @@ impl Default for CompileOptions {
         Self {
             font_dirs: Vec::new(),
             font_files: Vec::new(),
-            font_aliases: Vec::new(),
             font_encodings: Vec::new(),
             resource_dirs: Vec::new(),
             model_lineweight_px_per_mm: DEFAULT_MODEL_LINEWEIGHT_PX_PER_MM,

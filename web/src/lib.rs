@@ -356,6 +356,28 @@ impl Viewer {
         ]).collect()
     }
 
+    /// Whether an uploaded in-memory font matches a style reference by
+    /// case-insensitive file name or file stem, matching the scene compiler.
+    pub fn has_uploaded_font(&self, requested: String) -> bool {
+        let requested_path = std::path::Path::new(&requested);
+        let requested_file = requested_path.file_name()
+            .map(|value| value.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_else(|| requested.to_ascii_lowercase());
+        let requested_stem = requested_path.file_stem()
+            .map(|value| value.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_else(|| requested_file.clone());
+        self.options.font_files.iter().any(|(name, _)| {
+            let path = std::path::Path::new(name);
+            let file = path.file_name()
+                .map(|value| value.to_string_lossy().to_ascii_lowercase())
+                .unwrap_or_else(|| name.to_ascii_lowercase());
+            let stem = path.file_stem()
+                .map(|value| value.to_string_lossy().to_ascii_lowercase())
+                .unwrap_or_else(|| file.clone());
+            file == requested_file || stem == requested_stem
+        })
+    }
+
     /// Font file names that the scene compiler could not resolve.
     pub fn missing_fonts(&self) -> Vec<String> {
         self.scene.missing_fonts.clone()

@@ -266,6 +266,31 @@ impl Viewer {
         self.document.layers.iter().map(|layer| layer.is_visible()).collect()
     }
 
+    /// Whether each layer is explicitly turned off (independent of frozen state).
+    pub fn layer_off(&self) -> Vec<bool> {
+        self.document.layers.iter().map(|layer| layer.is_off()).collect()
+    }
+
+    /// Set the explicit frozen state without changing the off/on state.
+    pub fn set_layer_frozen(&mut self, name: String, frozen: bool) -> Result<(), JsValue> {
+        let layer = self.document.layers.get_mut(&name)
+            .ok_or_else(|| js_error(format!("unknown layer: {name}")))?;
+        if frozen {
+            layer.freeze();
+        } else {
+            layer.thaw();
+        }
+        self.scene = compile(&self.document, &self.options);
+        self.renderer.prepare(
+            &self.device,
+            &self.queue,
+            &self.scene,
+            &self.view,
+            (self.config.width, self.config.height),
+        );
+        self.render()
+    }
+
     /// Whether each layer is frozen. The order matches layer_names().
     pub fn layer_frozen(&self) -> Vec<bool> {
         self.document.layers.iter().map(|layer| layer.is_frozen()).collect()

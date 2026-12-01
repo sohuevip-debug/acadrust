@@ -201,6 +201,23 @@ impl Viewer {
         names
     }
 
+    /// Block definitions for the lightweight drawing structure browser.
+    /// Each entry is encoded as name, entity count, description, and xref path.
+    pub fn block_catalog(&self) -> Vec<String> {
+        let mut records: Vec<_> = self.document.block_records.iter()
+            .filter(|record| !record.is_model_space() && !record.is_paper_space() && !record.is_layout())
+            .collect();
+        records.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        let mut result = Vec::with_capacity(records.len() * 4);
+        for record in records {
+            result.push(record.name.clone());
+            result.push(record.entity_handles.len().to_string());
+            result.push(record.description.clone());
+            result.push(record.xref_path.clone());
+        }
+        result
+    }
+
     /// Select model space or a named layout tab and frame it.
     pub fn set_layout(&mut self, name: String) -> Result<(), JsValue> {
         let trimmed = name.trim();

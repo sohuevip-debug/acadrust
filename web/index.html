@@ -638,8 +638,8 @@
         }
       });
       assemblyButton.addEventListener("click", () => { assemblyPanel.classList.toggle("open"); layersPanel.classList.remove("open"); propertiesPanel.classList.remove("open"); });
-      document.querySelector("#toggle-layers").addEventListener("click", () => { layersPanel.classList.toggle("open"); propertiesPanel.classList.remove("open"); });
-      document.querySelector("#toggle-properties").addEventListener("click", () => { propertiesPanel.classList.toggle("open"); layersPanel.classList.remove("open"); });
+      document.querySelector("#toggle-layers").addEventListener("click", () => { layersPanel.classList.toggle("open"); propertiesPanel.classList.remove("open"); assemblyPanel.classList.remove("open"); });
+      document.querySelector("#toggle-properties").addEventListener("click", () => { propertiesPanel.classList.toggle("open"); layersPanel.classList.remove("open"); assemblyPanel.classList.remove("open"); });
       document.querySelector("#toggle-view-options").addEventListener("click", () => viewOptions.classList.toggle("open"));
       fitButton.addEventListener("click", () => { stopGizmoAnim(); measureAnnotations=[]; measurePoints=[]; drawMeasurements(); withViewer((active) => active.fit()); drawGizmo(); });
       rotateLeft.addEventListener("click", () => { stopGizmoAnim(); measureAnnotations=[]; measurePoints=[]; drawMeasurements(); withViewer((active) => active.roll(-Math.PI / 12)); drawGizmo(); });

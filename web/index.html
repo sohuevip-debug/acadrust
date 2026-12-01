@@ -55,8 +55,8 @@
     </style>
   </head>
   <body>
-    <input id="file" type="file" accept=".dwg,.dxf">
-    <span id="status">打开 DWG / DXF 图纸开始浏览</span>
+    <input id="file" type="file" accept=".dwg,.dxf,.stl,.dae,.obj,.gltf,.glb,.fbx">
+    <span id="status">打开 DWG / DXF 图纸或三维模型开始浏览</span>
     <canvas id="canvas" width="1600" height="1000"></canvas>
     <canvas id="measure-overlay" width="1600" height="1000" aria-hidden="true"></canvas>
     <aside id="layers" class="side-panel"><h2>图层</h2><div id="layer-list">加载图纸后显示图层</div></aside>
@@ -79,8 +79,6 @@
     </div>
     <nav id="bottom-toolbar" aria-label="图纸工具">
       <button class="tool-button" id="open-drawing" type="button" title="打开 DWG / DXF"><span class="tool-icon">▱</span><span>打开</span></button>
-      <button class="tool-button" id="mode-2d" type="button" title="切换到俯视二维视图"><span class="tool-icon">▦</span><span>二维</span></button>
-      <button class="tool-button" id="mode-3d" type="button" title="切换到等轴测三维视图"><span class="tool-icon">◇</span><span>三维</span></button>
       <button class="tool-button" id="toggle-assembly" type="button" title="三维装配结构" hidden><span class="tool-icon">▤</span><span>结构</span></button>
       <button class="tool-button" id="measure" type="button" disabled title="依次点击两个点测量距离"><span class="tool-icon">⌁</span><span>距离</span></button>
       <button class="tool-button" id="measure-area" type="button" disabled title="依次点击多边形顶点，按 Enter 完成面积测量"><span class="tool-icon">▱</span><span>面积</span></button>
@@ -119,14 +117,12 @@
       const propertyList = document.querySelector("#property-list");
       const navCanvas = document.querySelector("#viewcube canvas");
       const openDrawingButton = document.querySelector("#open-drawing");
-      const mode2dButton = document.querySelector("#mode-2d");
-      const mode3dButton = document.querySelector("#mode-3d");
       const layersPanel = document.querySelector("#layers");
       const propertiesPanel = document.querySelector("#properties");
       const assemblyPanel = document.querySelector("#assembly");
       const assemblyList = document.querySelector("#assembly-list");
       const assemblyButton = document.querySelector("#toggle-assembly");
-      let is3dMode = false;
+      let is3dModel = false;
       const viewOptions = document.querySelector("#view-options");
       let drawing = null;
       let viewer = null;
@@ -211,12 +207,12 @@
 
       const refreshAssembly = () => {
         assemblyList.replaceChildren();
-        const has3d = !!viewer && viewer.has_3d_geometry();
-        assemblyButton.hidden = !is3dMode || !has3d;
-        if (!viewer || !is3dMode) { assemblyList.textContent = "切换到三维视图查看装配层级"; return; }
-        if (!has3d) { assemblyList.textContent = "当前图纸未检测到支持的三维实体"; return; }
+        const has3d = !!viewer && is3dModel && viewer.has_3d_geometry();
+        assemblyButton.hidden = true;
+        if (!has3d) { assemblyList.textContent = "当前模型没有可浏览的装配层级"; return; }
         const values = viewer.assembly_tree();
-        if (!values.length) { assemblyList.textContent = "三维模型中没有可识别的块引用层级"; return; }
+        if (!values.length) { assemblyList.textContent = "当前模型没有可识别的块引用层级"; return; }
+        assemblyButton.hidden = false;
         const root = document.createElement("ul");
         root.className = "assembly-children";
         const stack = [{ depth: -1, list: root, remaining: Infinity }];
@@ -360,8 +356,6 @@
         if (!enabled) { measuring = null; measurePoints = []; measureAnnotations = []; measureButton.classList.remove("active"); measureAreaButton.classList.remove("active"); drawMeasurements(); }
         rotateLeft.disabled = !enabled;
         rotateRight.disabled = !enabled;
-        mode2dButton.disabled = !enabled;
-        mode3dButton.disabled = !enabled;
       };
 
       const populateLayouts = (names, preferred = "Model") => {
@@ -476,6 +470,8 @@
           const nextViewer = await create_viewer_from_file(canvas, bytes, drawing.name);
           const loadedFonts = await installAutomaticFonts(nextViewer);
           if (serial !== loadSerial) return;
+          is3dModel = /\\.(stl|dae|obj|gltf|glb|fbx)$/i.test(drawing.name);
+          document.querySelector("#viewcube").style.display = is3dModel ? "block" : "none";
           const layout = populateLayouts(nextViewer.layout_names(), preferredLayout);
           if (layout === "Model") nextViewer.render();
           else nextViewer.set_layout(layout);
@@ -705,31 +701,6 @@
       openDrawingButton.addEventListener("click", () => fileInput.click());
       measureButton.addEventListener("click",()=>{measuring=measuring==="distance"?null:"distance";measurePoints=[];measureButton.classList.toggle("active",measuring==="distance");measureAreaButton.classList.toggle("active",measuring==="area");canvas.style.cursor=measuring?"crosshair":"default";drawMeasurements();setStatus(measuring?"距离测量：依次点击两个点，按 Esc 退出":"已退出测量");});
       measureAreaButton.addEventListener("click",()=>{measuring=measuring==="area"?null:"area";measurePoints=[];measureButton.classList.toggle("active",measuring==="distance");measureAreaButton.classList.toggle("active",measuring==="area");canvas.style.cursor=measuring?"crosshair":"default";drawMeasurements();setStatus(measuring?"面积测量：依次点击多边形顶点，按 Enter 完成，Esc 退出":"已退出测量");});
-      mode2dButton.addEventListener("click", () => {
-        stopGizmoAnim();
-        measureAnnotations=[];measurePoints=[];drawMeasurements();
-        if (withViewer((active) => active.set_view_direction(0, 0, 1))) {
-          drawGizmo();
-          mode2dButton.classList.add("active");
-          mode3dButton.classList.remove("active");
-          is3dMode = false;
-          assemblyButton.hidden = true;
-          assemblyPanel.classList.remove("open");
-          refreshAssembly();
-        }
-      });
-      mode3dButton.addEventListener("click", () => {
-        stopGizmoAnim();
-        measureAnnotations=[];measurePoints=[];drawMeasurements();
-        if (withViewer((active) => active.set_view_direction(1, -1, 1))) {
-          drawGizmo();
-          mode3dButton.classList.add("active");
-          mode2dButton.classList.remove("active");
-          is3dMode = true;
-          assemblyButton.hidden = false;
-          refreshAssembly();
-        }
-      });
       assemblyButton.addEventListener("click", () => { assemblyPanel.classList.toggle("open"); layersPanel.classList.remove("open"); propertiesPanel.classList.remove("open"); });
       document.querySelector("#toggle-layers").addEventListener("click", () => { layersPanel.classList.toggle("open"); propertiesPanel.classList.remove("open"); assemblyPanel.classList.remove("open"); });
       document.querySelector("#toggle-properties").addEventListener("click", () => { propertiesPanel.classList.toggle("open"); layersPanel.classList.remove("open"); assemblyPanel.classList.remove("open"); });

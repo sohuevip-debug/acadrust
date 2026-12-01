@@ -437,17 +437,7 @@ impl Renderer {
     /// temporary HashSet. The browser viewer currently exposes single-pick
     /// selection, so this is the hot path for pointer clicks.
     pub fn set_single_selection(&mut self, handle: Option<Handle>) -> bool {
-        match handle {
-            Some(handle) if self.selection.len() == 1 && self.selection.contains(&handle) => {
-                false
-            }
-            Some(handle) => {
-                self.selection.clear();
-                self.selection.insert(handle);
-                true
-            }
-            None => self.clear_selection(),
-        }
+        replace_single_selection(&mut self.selection, handle)
     }
 
     /// Handles currently drawn highlighted.
@@ -1221,6 +1211,23 @@ fn srgb_to_linear(channel: f32) -> f32 {
     }
 }
 
+/// Update a single-selection set without allocating a replacement set.
+fn replace_single_selection(selection: &mut HashSet<Handle>, handle: Option<Handle>) -> bool {
+    match handle {
+        Some(handle) if selection.len() == 1 && selection.contains(&handle) => false,
+        Some(handle) => {
+            selection.clear();
+            selection.insert(handle);
+            true
+        }
+        None if selection.is_empty() => false,
+        None => {
+            selection.clear();
+            true
+        }
+    }
+}
+
 fn contrast(background: [f32; 4]) -> [u8; 3] {
     let luminance = 0.2126 * background[0] + 0.7152 * background[1] + 0.0722 * background[2];
     if luminance > 0.5 {
@@ -1244,6 +1251,29 @@ mod tests {
                 + matrix[12 + row] * p[3];
         }
         out
+    }
+
+    #[test]
+    fn single_selection_reports_only_real_changes() {
+        let first = Handle::new(1);
+        let second = Handle::new(2);
+        let mut selection = HashSet::new();
+
+        assert!(!replace_single_selection(&mut selection, None));
+        assert!(selection.is_empty());
+
+        assert!(replace_single_selection(&mut selection, Some(first)));
+        assert_eq!(selection, HashSet::from([first]));
+
+        assert!(!replace_single_selection(&mut selection, Some(first)));
+        assert_eq!(selection, HashSet::from([first]));
+
+        assert!(replace_single_selection(&mut selection, Some(second)));
+        assert_eq!(selection, HashSet::from([second]));
+
+        assert!(replace_single_selection(&mut selection, None));
+        assert!(selection.is_empty());
+        assert!(!replace_single_selection(&mut selection, None));
     }
 
     #[test]

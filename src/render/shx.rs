@@ -91,7 +91,15 @@ impl ShapeFont {
     }
 
     pub(crate) fn glyph_for_char(&self, ch: char) -> (Vec<Vec<Vector2>>, f64) {
-        self.glyph(ch as u16)
+        self.glyph_for_char_with_orientation(ch, false)
+    }
+
+    pub(crate) fn glyph_for_char_with_orientation(
+        &self,
+        ch: char,
+        vertical_text: bool,
+    ) -> (Vec<Vec<Vector2>>, f64) {
+        self.glyph_with_orientation(ch as u16, vertical_text)
     }
 
     pub(crate) fn glyph_by_name(&self, name: &str) -> Option<(Vec<Vec<Vector2>>, f64)> {

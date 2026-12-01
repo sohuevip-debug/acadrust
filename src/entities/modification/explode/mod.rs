@@ -561,6 +561,7 @@ fn explode_table(table: &Table) -> Vec<EntityType> {
             {
                 text.style = style_name.to_string();
             }
+            text.attachment_point = AttachmentPoint::from(alignment as i16);
             result.push(EntityType::MText(Box::new(text)));
         }
     }

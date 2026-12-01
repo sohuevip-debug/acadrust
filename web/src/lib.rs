@@ -371,6 +371,22 @@ impl Viewer {
         }
     }
 
+    /// Register a catalog alias for an already-loaded font resource.
+    /// The underlying SHX/BigFont bytes are kept only once.
+    pub fn add_font_alias(&mut self, alias: String, target: String) {
+        self.options.font_aliases.retain(|(existing, _)| !existing.eq_ignore_ascii_case(&alias));
+        self.options.font_aliases.push((alias.clone(), target.clone()));
+        if let Some((_, encoding)) = self.options.font_encodings.iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case(&target))
+            .cloned()
+        {
+            self.options.font_encodings.retain(|(name, _)| !name.eq_ignore_ascii_case(&alias));
+            if !encoding.is_empty() {
+                self.options.font_encodings.push((alias, encoding));
+            }
+        }
+    }
+
     /// Recompile once after all automatic font resources have been registered.
     pub fn apply_font_resources(&mut self) -> Result<(), JsValue> {
         self.scene = compile(&self.document, &self.options);

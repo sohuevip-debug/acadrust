@@ -540,7 +540,7 @@ fn explode_table(table: &Table) -> Vec<EntityType> {
             text.common = inherit_common(&table.common);
             text.normal = normal;
             text.rotation = content
-                .filter(|content| content.sets(CellStylePropertyFlags::ROTATION))
+                .filter(|content| content.rotation.is_finite() && content.rotation.abs() > 1e-12)
                 .map(|content| content.rotation)
                 .or_else(|| style_for(CellStylePropertyFlags::ROTATION).map(|style| style.rotation))
                 .filter(|rotation| rotation.is_finite())

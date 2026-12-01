@@ -654,4 +654,47 @@ fn segment_distance(point: Vector2, start: Vector3, end: Vector3) -> f64 {
     let x = ax + dx * t - point.x;
     let y = ay + dy * t - point.y;
     (x * x + y * y).sqrt()
+
+#[cfg(test)]
+mod curve_pick_bounds_tests {
+    use super::*;
+
+    #[test]
+    fn line_bounds_reject_a_distant_screen_point() {
+        let view = super::super::View { height: 10.0, ..Default::default() };
+        let curve = Curve::Line {
+            start: Vector3::new(-1.0, 0.0, 0.0),
+            end: Vector3::new(1.0, 0.0, 0.0),
+        };
+        assert!(curve_may_hit_screen(&curve, &view, (1000, 1000), 500.0, 500.0, 4.0));
+        assert!(!curve_may_hit_screen(&curve, &view, (1000, 1000), 500.0, 100.0, 4.0));
+    }
+
+    #[test]
+    fn ellipse_bounds_cover_the_full_swept_curve() {
+        let view = super::super::View { height: 10.0, ..Default::default() };
+        let curve = Curve::Elliptic {
+            center: Vector3::ZERO,
+            u: Vector3::new(2.0, 0.0, 0.0),
+            v: Vector3::new(0.0, 1.0, 0.0),
+            start: 0.0,
+            sweep: std::f64::consts::PI,
+        };
+        assert!(curve_may_hit_screen(&curve, &view, (1000, 1000), 500.0, 400.0, 1.0));
+    }
+
+    #[test]
+    fn non_positive_rational_weights_disable_the_broad_phase() {
+        let view = super::super::View::default();
+        let curve = Curve::Cubic {
+            p0: Vector3::ZERO,
+            p1: Vector3::new(1.0, 2.0, 0.0),
+            p2: Vector3::new(2.0, 2.0, 0.0),
+            p3: Vector3::new(3.0, 0.0, 0.0),
+            weights: [1.0, -1.0, 1.0, 1.0],
+        };
+        assert!(curve_may_hit_screen(&curve, &view, (100, 100), -10000.0, -10000.0, 0.0));
+    }
+}
+
 }

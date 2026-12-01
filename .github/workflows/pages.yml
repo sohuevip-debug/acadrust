@@ -46,10 +46,8 @@ jobs:
           test -s _site/pkg/acadrust_wasm_viewer_bg.wasm
           printf '%s\n' 'acadrust browser viewer' > _site/.nojekyll
 
-      - name: Enable and configure GitHub Pages
+      - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
-        with:
-          enablement: true
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

@@ -2035,7 +2035,7 @@ impl Compiler<'_> {
     }
 
     fn load_ttf_font(&self, requested: &str) -> Option<Rc<super::ttf::TtfFont>> {
-        let key = font_file_stem(requested);
+        let key = font_file_stem(self.font_resource_name(requested));
         if let Some(font) = self.ttf_fonts.borrow().get(&key).cloned() {
             return Some(font);
         }
@@ -2052,11 +2052,10 @@ impl Compiler<'_> {
         Some(font)
     }
 
-    fn font_data(&self, requested: &str) -> Option<&[u8]> {
+    fn font_resource_name<'a>(&'a self, requested: &'a str) -> &'a str {
         let requested_file = font_file_name(requested);
         let requested_stem = font_file_stem(requested);
-        let resolved = self
-            .font_aliases
+        self.font_aliases
             .iter()
             .find_map(|(alias, target)| {
                 let alias_file = font_file_name(alias);
@@ -2064,7 +2063,11 @@ impl Compiler<'_> {
                 (alias_file == requested_file || alias_stem == requested_stem)
                     .then_some(target.as_str())
             })
-            .unwrap_or(requested);
+            .unwrap_or(requested)
+    }
+
+    fn font_data(&self, requested: &str) -> Option<&[u8]> {
+        let resolved = self.font_resource_name(requested);
         let resolved_file = font_file_name(resolved);
         let resolved_stem = font_file_stem(resolved);
         self.font_files.iter().find_map(|(name, bytes)| {

@@ -17,7 +17,7 @@ default = ["parallel"]
 parallel = ["dep:rayon"]
 serde = ["dep:serde", "bitflags/serde", "indexmap/serde"]
 import = ["dep:quick-xml", "dep:serde_json"]
-render = ["dep:earcutr", "dep:image", "dep:ttf-parser", "dep:wuff"]
+render = ["dep:earcutr", "dep:image"]
 # Scene compiler: resolves an entity tree into strokes, fills, and glyphs. No GPU.
 # The wgpu draw path (`Renderer`, `render_rgba`) on top of the compiler.
 gpu = ["render", "dep:wgpu", "dep:pollster"]
@@ -46,10 +46,6 @@ foldhash = "0.2"
 
 # Encoding
 encoding_rs = "0.8"
-# Safe, allocation-free TrueType/OpenType outline parsing (native + WASM).
-ttf-parser = { version = "0.25.1", optional = true }
-# Pure-Rust WOFF/WOFF2 decoding for the upstream cad-data mesh-font catalog.
-wuff = { version = "0.2.9", default-features = false, features = ["z", "brotli"], optional = true }
 oem_cp = "2.1"
 
 # Serialization (optional)

@@ -2111,6 +2111,10 @@ impl Compiler<'_> {
         let mut child_path = path.to_vec();
         child_path.push(base.common.handle);
         let handles = self.ordered_handles(record);
+        let strokes_before = self.scene.strokes.len();
+        let fills_before = self.scene.fills.len();
+        let glyphs_before = self.scene.glyphs.len();
+        let pictures_before = self.scene.pictures.len();
         self.stack.insert(key.clone());
         for handle in &handles {
             if let Some(entity) = self.doc.get_entity(*handle) {
@@ -2118,7 +2122,15 @@ impl Compiler<'_> {
             }
         }
         self.stack.remove(&key);
-        true
+
+        // A non-empty anonymous block is not necessarily drawable: it may
+        // contain only unsupported, erased, or otherwise non-rendering entities.
+        // In that case regenerate the dimension instead of silently showing
+        // nothing. Count every primitive family, including text and images.
+        self.scene.strokes.len() > strokes_before
+            || self.scene.fills.len() > fills_before
+            || self.scene.glyphs.len() > glyphs_before
+            || self.scene.pictures.len() > pictures_before
     }
 
     fn layout_mtext_parts(&mut self, mtext: &crate::entities::MText, parts: &mut [EntityType]) {

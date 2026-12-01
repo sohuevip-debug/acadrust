@@ -34,7 +34,8 @@ pub(crate) fn place_label(font: &ShapeFont, label: &GlyphLabel<'_>) -> Vec<Vec<V
 /// configured Big Font for characters representable as a two-byte code.
 pub(crate) fn place_label_with_big_font(
     primary: &ShapeFont,
-    big: &ShapeFont,
+    big: Option<&ShapeFont>,
+    fallback: &ShapeFont,
     encoding: &'static encoding_rs::Encoding,
     label: &GlyphLabel<'_>,
 ) -> Vec<Vec<Vector3>> {
@@ -45,11 +46,15 @@ pub(crate) fn place_label_with_big_font(
             let encoded = encoding.encode(&ch.to_string()).0;
             if encoded.len() == 2 {
                 let number = u16::from_be_bytes([encoded[0], encoded[1]]);
-                if big.contains_number(number) {
-                    return big.glyph(number);
+                if let Some(font) = big.filter(|font| font.contains_number(number)) {
+                    return font.glyph(number);
                 }
             }
-            primary.glyph_for_char(ch)
+            if ch.is_ascii() {
+                primary.glyph_for_char(ch)
+            } else {
+                fallback.glyph_for_char(ch)
+            }
         },
         |number| primary.glyph(number),
     )

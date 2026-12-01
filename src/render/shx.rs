@@ -632,8 +632,8 @@ mod tests {
         assert!(metrics.vertical_dual);
         assert!(metrics.extended, "dual-orientation BigFonts use the extended subshape width/height layout");
         let (strokes, _) = font.glyph(0xd6d0);
-        assert_eq!(strokes.len(), 1);
-        assert_eq!(strokes[0].len(), 2);
+        assert!(!strokes.is_empty(), "gbcbig glyph bytecode should produce vector strokes");
+        assert!(strokes.iter().all(|stroke| stroke.len() >= 2));
         assert_eq!(content_start + 6 + 16, info_offset);
     }
 

@@ -268,6 +268,11 @@ impl TtfRef {
 
 enum FaceFont {
     Shape(super::shx::ShapeFont),
+    ShapeWithBig {
+        primary: super::shx::ShapeFont,
+        big: super::shx::ShapeFont,
+        encoding: &'static encoding_rs::Encoding,
+    },
     TrueType(TtfRef),
 }
 
@@ -1690,6 +1695,10 @@ impl Compiler<'_> {
             Some(FaceFont::Shape(font)) => Some(PreparedLabel::Strokes(
                 super::text_draw::place_label(font, label),
             )),
+            Some(FaceFont::ShapeWithBig { primary, big, encoding }) =>
+                Some(PreparedLabel::Strokes(super::text_draw::place_label_with_big_font(
+                    primary, big, encoding, label,
+                ))),
             Some(FaceFont::TrueType(font)) => Some(PreparedLabel::TrueType(font.clone())),
         };
         let Some(produced) = produced else {
@@ -1907,30 +1916,56 @@ impl Compiler<'_> {
     }
 
     fn load_style_font(&self, style: &crate::tables::TextStyle) -> Option<FaceFont> {
-        let mut names = Vec::new();
-        if !style.font_file.is_empty() {
-            names.push(style.font_file.clone());
-        }
-        if !style.true_type_font.is_empty() {
-            names.push(style.true_type_font.clone());
-        }
-        if !style.big_font_file.is_empty() {
-            names.push(style.big_font_file.clone());
-        }
-        let prefer_ttf = style.font_file.to_ascii_lowercase().ends_with(".ttf");
-        if !prefer_ttf {
-            for name in &names {
-                if let Some(bytes) = self.font_data(name) {
-                    if let Some(font) = super::shx::ShapeFont::load_bytes(bytes) {
-                        return Some(FaceFont::Shape(font));
-                    }
-                }
-                if let Some(path) = find_font_file(self.font_dirs, name, &["shp", "shx", ""]) {
-                    if let Some(font) = super::shx::ShapeFont::load(&path) {
-                        return Some(FaceFont::Shape(font));
-                    }
+        let primary_name = if !style.font_file.is_empty() {
+            style.font_file.as_str()
+        } else {
+            style.true_type_font.as_str()
+        };
+        let mut primary_shape = None;
+        let mut big_shape = None;
+        if !primary_name.is_empty() && !is_ttf_name(primary_name) {
+            if let Some(bytes) = self.font_data(primary_name) {
+                primary_shape = super::shx::ShapeFont::load_bytes(bytes);
+            }
+            if primary_shape.is_none() {
+                if let Some(path) = find_font_file(self.font_dirs, primary_name, &["shp", "shx", ""]) {
+                    primary_shape = super::shx::ShapeFont::load(&path);
                 }
             }
+        }
+        if !style.big_font_file.is_empty() {
+            if let Some(bytes) = self.font_data(&style.big_font_file) {
+                big_shape = super::shx::ShapeFont::load_bytes(bytes);
+            }
+            if big_shape.is_none() {
+                if let Some(path) = find_font_file(self.font_dirs, &style.big_font_file, &["shp", "shx", ""]) {
+                    big_shape = super::shx::ShapeFont::load(&path);
+                }
+            }
+        }
+        if big_shape.is_some() {
+            let primary = primary_shape.or_else(|| {
+                self.font_data("simplex.shx")
+                    .and_then(super::shx::ShapeFont::load_bytes)
+            }).unwrap_or_else(super::stroke_font::font);
+            let lower = style.big_font_file.to_ascii_lowercase();
+            let encoding = if lower.contains("chineset") || lower.contains("big5") {
+                encoding_rs::BIG5
+            } else if lower.contains("extfont") || lower.contains("shift") {
+                encoding_rs::SHIFT_JIS
+            } else if lower.contains("whg") || lower.contains("korean") {
+                encoding_rs::EUC_KR
+            } else {
+                encoding_rs::GBK
+            };
+            return Some(FaceFont::ShapeWithBig {
+                primary,
+                big: big_shape.unwrap(),
+                encoding,
+            });
+        }
+        if let Some(font) = primary_shape {
+            return Some(FaceFont::Shape(font));
         }
         for name in &names {
             if let Some((file, _)) = self.memory_ttf(name) {

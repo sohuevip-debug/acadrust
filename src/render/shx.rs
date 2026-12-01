@@ -473,10 +473,9 @@ fn draw_fractional_arc(pen: &mut Pen, current: &mut Vec<Vector2>, codes: &[i16],
     let direction = if flag < 0 { -1.0 } else { 1.0 };
     let quarter = std::f64::consts::FRAC_PI_4;
     let mut start = quarter * start_octant;
-    let mut end = start + quarter * octants;
+    let mut end = start + quarter * octants * direction;
     start += quarter * start_offset / 256.0 * direction;
     end += quarter * end_offset / 256.0 * direction;
-    if direction < 0.0 { end = start - (start - end).abs(); }
     let center = Vector2::new(pen.x - radius * start.cos(), pen.y - radius * start.sin());
     let span = end - start;
     let steps = ((span.abs() / (std::f64::consts::PI / 18.0)).ceil() as usize).max(1);

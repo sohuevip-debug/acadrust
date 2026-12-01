@@ -34,7 +34,11 @@
       .property-row { display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 8px; padding: 7px 2px; border-bottom: 1px solid #edf0f2; }
       .property-key { color: #71808a; }
       .property-value { overflow-wrap: anywhere; white-space: pre-wrap; }
-            #bottom-toolbar { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; align-items: stretch; gap: 2px; max-width: calc(100vw - 24px); padding: 8px 10px; border: 1px solid #e5e8ea; border-radius: 15px; background: rgba(255,255,255,.88); box-shadow: 0 5px 24px #26343d1c; backdrop-filter: blur(14px); z-index: 5; overflow-x: auto; }
+            #sample-loader { position: fixed; top: 14px; left: 14px; z-index: 7; display: flex; gap: 6px; align-items: center; padding: 7px; border: 1px solid #e1e6e9; border-radius: 12px; background: rgba(255,255,255,.94); box-shadow: 0 4px 18px #26343d18; }
+      #sample-loader select { max-width: min(48vw, 260px); }
+      #sample-loader button { white-space: nowrap; }
+      @media (max-width: 640px) { #sample-loader { top: 8px; left: 8px; right: 8px; } #sample-loader select { flex: 1; min-width: 0; max-width: none; } #status { top: 58px; max-width: calc(100vw - 24px); } }
+      #bottom-toolbar { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; align-items: stretch; gap: 2px; max-width: calc(100vw - 24px); padding: 8px 10px; border: 1px solid #e5e8ea; border-radius: 15px; background: rgba(255,255,255,.88); box-shadow: 0 5px 24px #26343d1c; backdrop-filter: blur(14px); z-index: 5; overflow-x: auto; }
       .tool-button { min-width: 62px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 5px 8px; border: 0; border-radius: 9px; background: transparent; color: #60727e; font-size: 12px; white-space: nowrap; }
       .tool-button:hover, .tool-button.active { background: #edf3f6; color: #28749a; }
       .tool-icon { font-size: 21px; line-height: 1.15; color: #8aa8b8; }
@@ -47,6 +51,18 @@
   </head>
   <body>
     <input id="file" type="file" accept=".dwg,.dxf">
+    <div id="sample-loader" aria-label="在线样例图纸">
+      <select id="sample-drawing" aria-label="选择在线样例">
+        <option value="">选择在线样例图纸…</option>
+        <option value="block-color.dxf">block-color.dxf · 图层/颜色</option>
+        <option value="hatch.dxf">hatch.dxf · 填充</option>
+        <option value="baseline-sample.dwg">baseline-sample.dwg</option>
+        <option value="canteen.dwg">canteen.dwg</option>
+        <option value="lockers.dwg">lockers.dwg</option>
+        <option value="patient-chairs.dwg">patient-chairs.dwg</option>
+      </select>
+      <button id="load-sample" type="button">打开样例</button>
+    </div>
     <span id="status">打开 DWG / DXF 图纸开始浏览</span>
     <canvas id="canvas" width="1600" height="1000"></canvas>
     <canvas id="measure-overlay" width="1600" height="1000" aria-hidden="true"></canvas>
@@ -662,6 +678,27 @@
         setControlsEnabled(false);
         renderCurrent();
       };
+
+      document.querySelector("#load-sample").addEventListener("click", async () => {
+        const name = document.querySelector("#sample-drawing").value;
+        if (!name) { setStatus("请先选择一张在线样例图纸"); return; }
+        const button = document.querySelector("#load-sample");
+        button.disabled = true;
+        setStatus(`正在从 cad-data 下载 ${name}…`);
+        try {
+          const url = `https://raw.githubusercontent.com/sohuevip-debug/cad-data/main/data/${encodeURIComponent(name)}`;
+          const response = await fetch(url, { cache: "no-store" });
+          if (!response.ok) throw new Error(`样例下载失败：HTTP ${response.status}`);
+          const blob = await response.blob();
+          if (!blob.size) throw new Error("样例文件为空");
+          selectDrawingFile(new File([blob], name, { type: "application/octet-stream" }));
+        } catch (error) {
+          console.error(error);
+          setStatus(`在线样例打开失败：${error}`);
+        } finally {
+          button.disabled = false;
+        }
+      });
 
       fileInput.addEventListener("change", () => {
         selectDrawingFile(fileInput.files?.[0] ?? null);

@@ -67,7 +67,9 @@
     <button id="toggle-assembly" type="button" hidden aria-hidden="true"></button>
     <div id="viewcube" aria-hidden="true"><canvas width="360" height="428"></canvas></div>
     <aside id="layers" class="side-panel"><h2>图层</h2><input id="layer-search" type="search" placeholder="搜索图层名称" aria-label="搜索图层名称"><div id="layer-count" class="panel-hint"></div><div id="layer-list">加载图纸后显示图层</div></aside>
+    <aside id="assembly" class="side-panel"><h2>结构</h2><div id="assembly-list"></div></aside>
     <aside id="properties" class="side-panel"><h2>实体属性</h2><div id="property-list">选择实体后显示属性</div></aside>
+    <div id="viewcube" aria-hidden="true"><canvas width="360" height="428"></canvas></div>
     <div id="view-options">
       <label>视觉样式<select id="visual-style" disabled>
         <option value="ActiveViewport">当前视口</option><option value="2dWireframe">二维线框</option>
@@ -76,6 +78,7 @@
     </div>
     <nav id="bottom-toolbar" aria-label="图纸工具">
       <button class="tool-button" id="open-drawing" type="button" title="打开 DWG / DXF 图纸"><span class="tool-icon">▱</span><span>打开</span></button>
+      <button class="tool-button" id="toggle-assembly" type="button" hidden><span>结构</span></button>
       <button class="tool-button" id="measure" type="button" disabled title="依次点击两个点测量距离"><span class="tool-icon">⌁</span><span>距离</span></button>
       <button class="tool-button" id="measure-area" type="button" disabled title="依次点击多边形顶点，按 Enter 完成面积测量"><span class="tool-icon">▱</span><span>面积</span></button>
       <button class="tool-button" id="zoom-in" type="button" disabled title="放大"><span class="tool-icon">＋</span><span>放大</span></button>

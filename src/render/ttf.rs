@@ -64,14 +64,12 @@ impl GlyphCache {
 pub(crate) struct TtfFont {
     bytes: Arc<[u8]>,
     above: f64,
-    units_per_em: f64,
     cache: RefCell<GlyphCache>,
 }
 
 impl TtfFont {
     pub(crate) fn load_bytes(bytes: &[u8]) -> Option<Self> {
         let face = ttf_parser::Face::parse(bytes, 0).ok()?;
-        let units_per_em = f64::from(face.units_per_em().max(1));
         let cap_height = face
             .glyph_index('A')
             .and_then(|id| face.glyph_bounding_box(id))
@@ -81,7 +79,6 @@ impl TtfFont {
         Some(Self {
             bytes: Arc::from(bytes),
             above: cap_height.max(1.0),
-            units_per_em,
             cache: RefCell::new(GlyphCache::new()),
         })
     }
@@ -90,15 +87,12 @@ impl TtfFont {
         self.above
     }
 
-    pub(crate) fn units_per_em(&self) -> f64 {
-        self.units_per_em
-    }
-
     /// Returns vector contours and horizontal advance in font units.
     /// Missing Unicode glyphs return None; spaces return an empty outline
     /// with their real advance width.
     pub(crate) fn glyph(&self, ch: char) -> Option<TtfGlyph> {
-        if let Some(cached) = self.cache.borrow_mut().get(ch) {
+        let cached = { self.cache.borrow_mut().get(ch) };
+        if let Some(cached) = cached {
             return cached;
         }
 

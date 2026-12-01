@@ -1,5 +1,6 @@
 import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
+import { PNG } from "pngjs";
 import path from "node:path";
 
 // Capture both overview and magnified detail from the real WebGPU canvas.
@@ -32,7 +33,7 @@ try {
     await page.waitForFunction(() => {
       const status = document.querySelector("#status")?.textContent || "";
       return status.includes("已打开") || status.includes("图纸打开失败");
-    }, { timeout: 180000 });
+    }, null, { timeout: 180000 });
     const status = await page.locator("#status").textContent();
     if (!status.includes("已打开")) throw new Error(`${name}: ${status}`);
     const stats = await page.evaluate(() => window.viewerDiagnostics?.() ?? null);

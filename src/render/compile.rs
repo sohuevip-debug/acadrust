@@ -1943,6 +1943,12 @@ impl Compiler<'_> {
                 }
             }
         }
+        // Use the automatically fetched simplex SHX as the final fallback.
+        if let Some(bytes) = self.font_data("simplex.shx") {
+            if let Some(font) = super::shx::ShapeFont::load_bytes(bytes) {
+                return Some(FaceFont::Shape(font));
+            }
+        }
         None
     }
 

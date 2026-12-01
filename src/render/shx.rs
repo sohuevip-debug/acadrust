@@ -396,7 +396,7 @@ fn interpret(font: &ShapeFont, codes: &[i16], depth: u32) -> (Vec<Vec<Vector2>>,
             13 => draw_multiple_bulge_arcs(&mut pen, &mut current, codes, &mut index),
             14 => {
                 if !font.bigfont.map(|m| m.vertical_dual).unwrap_or(false) {
-                    skip_command(codes, &mut index);
+                    skip_command(codes, &mut index, font.bigfont);
                 }
             },
             code if code >= 16 => {
@@ -538,13 +538,27 @@ fn draw_bulge_segment(pen: &mut Pen, current: &mut Vec<Vector2>, dx: f64, dy: f6
     pen.y = end.y;
 }
 
-fn skip_command(codes: &[i16], index: &mut usize) {
+fn skip_command(codes: &[i16], index: &mut usize, bigfont: Option<BigFontMetrics>) {
     let Some(code) = codes.get(*index).copied() else {
         return;
     };
     *index += 1;
     let extra = match code {
-        3 | 4 | 7 => 1,
+        3 | 4 => 1,
+        7 => {
+            if let Some(metrics) = bigfont {
+                let subcode = codes.get(*index).copied().unwrap_or(0) as u8;
+                *index += 1;
+                if subcode == 0x8f {
+                    *index += 1;
+                } else if subcode == 0 {
+                    *index += if metrics.extended { 6 } else { 5 };
+                }
+                0
+            } else {
+                1
+            }
+        }
         8 | 10 => 2,
         9 => {
             while *index + 1 < codes.len() {

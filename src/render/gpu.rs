@@ -372,7 +372,7 @@ impl Renderer {
             multiview_mask: None,
             cache: None,
         });
-        let atlas_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+        let image_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("acadrust-atlas"),
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
@@ -400,7 +400,7 @@ impl Renderer {
             picture_pipeline,
             image_layout,
             pictures: Vec::new(),
-            image_sampler: atlas_sampler,
+            image_sampler: image_sampler,
             msaa: None,
             msaa_view: None,
             format: config.format,

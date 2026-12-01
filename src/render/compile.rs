@@ -320,7 +320,7 @@ impl FaceFont {
 
 fn is_ttf_name(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
-    [".ttf", ".ttc", ".otf"]
+    [".ttf", ".ttc", ".otf", ".woff", ".woff2"]
         .iter()
         .any(|ext| lower.ends_with(ext))
 }
@@ -1977,7 +1977,7 @@ impl Compiler<'_> {
                 .font_data(ttf_name)
                 .and_then(super::ttf::TtfFont::load_bytes)
                 .or_else(|| {
-                    find_font_file(self.font_dirs, ttf_name, &["ttf", "ttc", "otf"])
+                    find_font_file(self.font_dirs, ttf_name, &["ttf", "ttc", "otf", "woff", "woff2"])
                         .and_then(|path| std::fs::read(path).ok())
                         .and_then(|bytes| super::ttf::TtfFont::load_bytes(&bytes))
                 });

@@ -44,10 +44,7 @@ jobs:
           cp -R web/pkg _site/pkg
           test -s _site/pkg/acadrust_wasm_viewer.js
           test -s _site/pkg/acadrust_wasm_viewer_bg.wasm
-          printf '%s\n' 'acadrust browser viewer' > _site/.nojekyll
-
-      - name: Configure GitHub Pages
-        uses: actions/configure-pages@v5
+          printf '%s\\n' 'acadrust browser viewer' > _site/.nojekyll
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

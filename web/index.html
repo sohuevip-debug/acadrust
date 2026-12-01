@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -22,7 +22,7 @@
       .side-panel.open { display: block; }
       #layers { left: 16px; }
       #properties { right: 16px; }
-      #assembly { left: 16px; }
+      #assembly { left: 16px; display: none !important; }
       #toggle-assembly, #assembly { display: none !important; }
       .assembly-node { display: block; width: 100%; padding: 7px 6px; border: 0; border-bottom: 1px solid #edf0f2; background: transparent; text-align: left; color: #465965; font-size: 12px; }
       .assembly-children { margin: 0; padding: 0 0 0 12px; list-style: none; }
@@ -64,12 +64,6 @@
     <div id="view-options">
       <label>视觉样式<select id="visual-style" disabled>
         <option value="ActiveViewport">当前视口</option><option value="2dWireframe">二维线框</option>
-        <option value="Wireframe">线框</option><option value="Hidden">消隐</option>
-        <option value="FlatShaded">平面着色</option><option value="GouraudShaded">平滑着色</option>
-        <option value="FlatShadedWithEdges">着色并显示边</option><option value="GouraudShadedWithEdges">平滑着色并显示边</option>
-        <option value="Realistic">真实</option><option value="Conceptual">概念</option>
-        <option value="Shaded">着色</option><option value="ShadedWithEdges">着色并显示边</option>
-        <option value="Shades of Gray">灰度</option><option value="Sketchy">草图</option><option value="X-Ray">X 光</option>
       </select></label>
       <label>布局<select id="layout" disabled title="切换模型空间和图纸布局"><option value="Model">模型</option></select></label>
     </div>
@@ -429,7 +423,7 @@
             viewer.resize(width, height);
           } catch (error) {
             console.error(error);
-            setStatus(`Resize failed: ${error}`);
+            setStatus(`画布调整失败：${error}`);
           }
         }
       };
@@ -471,8 +465,10 @@
         const serial = ++loadSerial;
         const preferredLayout = layoutInput.value || "Model";
         setControlsEnabled(false);
-        setStatus(`Loading ${drawing.name}...`);
+        setStatus(`正在打开 ${drawing.name}…`);
         try {
+          const extension = drawing.name.split(".").pop()?.toLowerCase();
+          if (!["dwg", "dxf"].includes(extension)) throw new Error("目前仅支持 DWG / DXF 二维图纸");
           const bytes = new Uint8Array(await drawing.arrayBuffer());
           const nextViewer = await create_viewer_from_file(canvas, bytes, drawing.name);
           const model3d = /\.(stl|dae|obj|gltf|glb|fbx)$/i.test(drawing.name);
@@ -489,7 +485,7 @@
           refreshProperties();
           setControlsEnabled(true);
           drawGizmo();
-          setStatus(`${drawing.name} 已加载${layout === "Model" ? "" : `（布局 ${layout}）`}；${model3d ? "已按三维模型打开" : `已自动匹配 ${loadedFonts} 个 SHX 字体`}`);
+          setStatus(`${drawing.name} 已打开${layout === "Model" ? "" : `（布局 ${layout}）`}，自动匹配 ${loadedFonts} 个 SHX 字体`);
         } catch (error) {
           if (serial === loadSerial) {
             console.error(error);
@@ -503,7 +499,7 @@
             resetLayouts();
             setControlsEnabled(false);
             drawGizmo();
-            setStatus(`Render failed: ${error}`);
+            setStatus(`图纸打开失败：${error}`);
           }
         }
       };
@@ -515,7 +511,7 @@
           return true;
         } catch (error) {
           console.error(error);
-          setStatus(`Viewer error: ${error}`);
+          setStatus(`看图操作失败：${error}`);
           return false;
         }
       };
@@ -721,6 +717,12 @@
       fileInput.addEventListener("change", () => {
         cancelPendingCameraInput();
         drawing = fileInput.files?.[0] ?? null;
+        if (drawing && !/\.(dwg|dxf)$/i.test(drawing.name)) {
+          drawing = null;
+          fileInput.value = "";
+          setStatus("目前仅支持 DWG / DXF 二维图纸");
+          return;
+        }
         viewer = null;
         is3dModel = false;
         document.querySelector("#viewcube").style.display = "none";

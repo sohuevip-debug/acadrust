@@ -23,7 +23,7 @@
       #layers { left: 16px; }
       #properties { right: 16px; }
       #assembly { left: 16px; }
-      #toggle-assembly[hidden] { display: none; }
+      #toggle-assembly, #assembly { display: none !important; }
       .assembly-node { display: block; width: 100%; padding: 7px 6px; border: 0; border-bottom: 1px solid #edf0f2; background: transparent; text-align: left; color: #465965; font-size: 12px; }
       .assembly-children { margin: 0; padding: 0 0 0 12px; list-style: none; }
       .assembly-row { display: flex; align-items: center; gap: 4px; min-height: 30px; }
@@ -41,7 +41,7 @@
       .property-row { display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 8px; padding: 7px 2px; border-bottom: 1px solid #edf0f2; }
       .property-key { color: #71808a; }
       .property-value { overflow-wrap: anywhere; white-space: pre-wrap; }
-      #viewcube { display: none; position: fixed; top: 14px; right: 14px; width: 112px; height: 132px; z-index: 2; touch-action: none; opacity: .78; }
+      #viewcube { display: none !important; position: fixed; top: 14px; right: 14px; width: 112px; height: 132px; z-index: 2; touch-action: none; opacity: .78; }
       #viewcube canvas { display: block; width: 100%; height: 100%; }
       #bottom-toolbar { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; align-items: stretch; gap: 2px; max-width: calc(100vw - 24px); padding: 8px 10px; border: 1px solid #e5e8ea; border-radius: 15px; background: rgba(255,255,255,.88); box-shadow: 0 5px 24px #26343d1c; backdrop-filter: blur(14px); z-index: 5; overflow-x: auto; }
       .tool-button { min-width: 62px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 5px 8px; border: 0; border-radius: 9px; background: transparent; color: #60727e; font-size: 12px; white-space: nowrap; }
@@ -55,16 +55,12 @@
     </style>
   </head>
   <body>
-    <input id="file" type="file" accept=".dwg,.dxf,.stl,.dae,.obj,.gltf,.glb,.fbx">
-    <span id="status">打开 DWG / DXF 图纸或三维模型开始浏览</span>
+    <input id="file" type="file" accept=".dwg,.dxf">
+    <span id="status">打开 DWG / DXF 图纸开始浏览</span>
     <canvas id="canvas" width="1600" height="1000"></canvas>
     <canvas id="measure-overlay" width="1600" height="1000" aria-hidden="true"></canvas>
     <aside id="layers" class="side-panel"><h2>图层</h2><div id="layer-list">加载图纸后显示图层</div></aside>
-    <aside id="assembly" class="side-panel"><h2>三维装配结构</h2><div id="assembly-list">切换到三维视图查看装配层级</div></aside>
     <aside id="properties" class="side-panel"><h2>实体属性</h2><div id="property-list">选择实体后显示属性</div></aside>
-    <div id="viewcube" title="拖动旋转视角，点击切换方向">
-      <canvas width="360" height="428"></canvas>
-    </div>
     <div id="view-options">
       <label>视觉样式<select id="visual-style" disabled>
         <option value="ActiveViewport">当前视口</option><option value="2dWireframe">二维线框</option>
@@ -78,8 +74,8 @@
       <label>布局<select id="layout" disabled title="切换模型空间和图纸布局"><option value="Model">模型</option></select></label>
     </div>
     <nav id="bottom-toolbar" aria-label="图纸工具">
-      <button class="tool-button" id="open-drawing" type="button" title="打开图纸或三维模型"><span class="tool-icon">▱</span><span>打开</span></button>
-      <button class="tool-button" id="toggle-assembly" type="button" title="三维装配结构" hidden><span class="tool-icon">▤</span><span>结构</span></button>
+      <button class="tool-button" id="open-drawing" type="button" title="打开 DWG / DXF 图纸"><span class="tool-icon">▱</span><span>打开</span></button>
+      <button class="tool-button" id="toggle-assembly" type="button" title="装配结构（暂不启用）" hidden><span class="tool-icon">▤</span><span>结构</span></button>
       <button class="tool-button" id="measure" type="button" disabled title="依次点击两个点测量距离"><span class="tool-icon">⌁</span><span>距离</span></button>
       <button class="tool-button" id="measure-area" type="button" disabled title="依次点击多边形顶点，按 Enter 完成面积测量"><span class="tool-icon">▱</span><span>面积</span></button>
       <button class="tool-button" id="fit" type="button" disabled title="全图显示"><span class="tool-icon">⛶</span><span>全图</span></button>

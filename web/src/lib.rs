@@ -415,10 +415,12 @@ impl Viewer {
 
     /// Per-entity display status for the currently compiled Model/Layout.
     /// Each record is [handle, parsed type, status, reason]. Status is one of:
-    /// rendered, partial, fallback, skipped, or not_in_active_space.
+    /// rendered, partial, fallback, skipped, or not_in_scene.
     pub fn entity_display_report(&self) -> Vec<String> {
         let mut rendered = HashSet::new();
-        for source in self.scene.strokes.iter().map(|item| &item.source)
+        for source in self.scene.strokes.iter()
+            .filter(|item| item.path != acadrust::render::DrawPath::Fallback)
+            .map(|item| &item.source)
             .chain(self.scene.fills.iter().map(|item| &item.source))
             .chain(self.scene.glyphs.iter().map(|item| &item.source))
             .chain(self.scene.pictures.iter().map(|item| &item.source))
@@ -450,7 +452,7 @@ impl Viewer {
                 (true, _, _) => "partial",
                 (false, true, _) => "fallback",
                 (false, false, true) => "skipped",
-                (false, false, false) => "not_in_active_space",
+                (false, false, false) => "not_in_scene",
             };
             let reason = fallback_reasons.into_iter()
                 .chain(skipped_reasons)

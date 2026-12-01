@@ -52,13 +52,14 @@ pub(crate) fn place_label_with_big_font(
             let encoded = encoding.encode(&ch.to_string()).0;
             if encoded.len() == 2 {
                 let number = u16::from_be_bytes([encoded[0], encoded[1]]);
-                if let Some(font) = big {
-                    // Do not turn an unsupported CJK character into a Western
-                    // question mark. An absent Big Font glyph remains absent.
+                if let Some(font) = big.filter(|font| font.contains_number(number)) {
                     return normalized_glyph(font, number, primary.above());
                 }
             }
-            (Vec::new(), primary.above() * 0.6)
+            // A missing or unavailable Big Font must remain visible. Keep the
+            // conventional SHX question-mark glyph rather than silently
+            // dropping the character; it is still vector stroke geometry.
+            normalized_glyph(fallback, b'?' as u16, primary.above())
         },
         |number| primary.glyph(number),
     )

@@ -6352,7 +6352,7 @@ mod font_catalog_tests {
 
     #[test]
     fn font_catalog_matching_accepts_windows_paths() {
-        assert_eq!(font_file_stem(r"C:\\CAD\\Fonts\\gbcbig.shx"), "gbcbig");
+        assert_eq!(font_file_stem(r"C:\CAD\Fonts\gbcbig.shx"), "gbcbig");
         assert_eq!(font_file_stem("fonts/GBHZFS.SHX"), "gbhzfs");
     }
 
@@ -6363,7 +6363,7 @@ mod font_catalog_tests {
             ("chineset.shx".to_string(), "big5".to_string()),
         ];
         assert!(std::ptr::eq(
-            resolve_big_font_encoding(r"C:\\Fonts\\gbcbig.shx", &catalog),
+            resolve_big_font_encoding(r"C:\Fonts\gbcbig.shx", &catalog),
             encoding_rs::GBK,
         ));
         assert!(std::ptr::eq(

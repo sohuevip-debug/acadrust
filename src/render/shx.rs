@@ -281,7 +281,11 @@ fn parse_bigfont_metrics(codes: &[i16]) -> Option<BigFontMetrics> {
             let h = byte(0)? as f64; (h, 0.0, h, byte(3)? as f64, byte(2)? != 0, true, false)
         }
         4 => { let up=byte(0)? as f64; let down=byte(1)? as f64; (up,down,up+down,up+down,byte(2)?!=0,false,false) }
-        3 => { let up=byte(0)? as f64; let modes=byte(1)?; let dual=modes==2; (up,0.0,up,up,modes!=0,dual,dual) }
+        // Regular BigFonts store [height, modes, 0]. Mode 2 enables
+        // vertical/dual-orientation command 0x0E; it does NOT make the font
+        // an extended BigFont. Extended fonts have an extra width field in
+        // their metadata record (handled by the n >= 5 branch).
+        3 => { let up=byte(0)? as f64; let modes=byte(1)?; let dual=modes==2; (up,0.0,up,up,modes!=0,false,dual) }
         _ => return None,
     };
     Some(BigFontMetrics { height, width, base_up, base_down, extended, vertical, vertical_dual })
@@ -350,24 +354,20 @@ fn interpret_into(
                     // Extended BigFont cell reference: code, offset, height,
                     // and (for extended fonts) width follow the zero marker.
                     let metrics = font.bigfont.expect("checked above");
-                    let hi = next(codes, &mut index) as u8;
+                    // Extended subshape syntax is 7,0,shape-number,
+                    // basepoint-x,basepoint-y,width,height. Shape numbers
+                    // are little-endian, like the SHX directory.
                     let lo = next(codes, &mut index) as u8;
+                    let hi = next(codes, &mut index) as u8;
                     let ox = disp(next(codes, &mut index)) * pen.scale;
                     let oy = disp(next(codes, &mut index)) * pen.scale;
+                    let width = next(codes, &mut index) as u8 as f64 * pen.scale;
                     let height = next(codes, &mut index) as u8 as f64 * pen.scale;
-                    let width = if metrics.extended {
-                        next(codes, &mut index) as u8 as f64 * pen.scale
-                    } else {
-                        height
-                    };
-                    let number = ((hi as u16) << 8) | lo as u16;
+                    let number = u16::from_le_bytes([lo, hi]);
                     if let Some(shape) = font.shapes.get(&number) {
                         let (nested, nested_advance) = interpret(font, &shape.codes, depth + 1);
                         let origin_x = pen.x;
                         let origin_y = pen.y;
-                        if number == 2 {
-                            pen.x = (pen.x + ox + nested_advance).max(pen.x);
-                        }
                         let mut bounds = (
                             f64::INFINITY,
                             f64::INFINITY,
@@ -664,7 +664,7 @@ mod tests {
         assert_eq!(font.above(), 64.0);
         let metrics = font.bigfont.unwrap();
         assert!(metrics.vertical_dual);
-        assert!(metrics.extended);
+        assert!(!metrics.extended, "mode 2 is dual-orientation, not extended BigFont metadata");
         assert_eq!(font.shapes[&0x8e].codes[0], 4, "subshape name must be stripped");
         assert_eq!(font.shapes[&0x8f].codes[0], 6, "subshape name must be stripped");
         let (strokes, advance) = font.glyph(0xd6d0);
@@ -679,6 +679,55 @@ mod tests {
         assert!(advance.is_finite());
         assert!((advance - 64.0).abs() < 1e-6, "BigFont cells advance by the font-record width");
         assert_eq!(content_start + 6 + 32, info_offset);
+    }
+
+    #[test]
+    fn extended_bigfont_uses_little_endian_shape_and_width_height_order() {
+        let mut shapes = HashMap::new();
+        // Primitive: a 10 x 10 diagonal. It is placed at (2,3), then
+        // independently scaled to width 12 and height 9.
+        shapes.insert(0x008e, ShapeDef {
+            codes: vec![1, 8, 10, 10, 2, 0],
+        });
+        shapes.insert(0x4e2d, ShapeDef {
+            codes: vec![7, 0, 0x8e, 0x00, 2, 3, 12, 9, 0],
+        });
+        let font = ShapeFont {
+            above: 64.0,
+            shapes,
+            names: HashMap::new(),
+            bigfont: Some(BigFontMetrics {
+                height: 64.0,
+                width: 64.0,
+                base_up: 64.0,
+                base_down: 0.0,
+                extended: true,
+                vertical: false,
+                vertical_dual: false,
+            }),
+        };
+        let (strokes, _) = font.glyph(0x4e2d);
+        assert_eq!(strokes.len(), 1);
+        let points = &strokes[0];
+        let min_x = points.iter().map(|p| p.x).fold(f64::INFINITY, f64::min);
+        let max_x = points.iter().map(|p| p.x).fold(f64::NEG_INFINITY, f64::max);
+        let min_y = points.iter().map(|p| p.y).fold(f64::INFINITY, f64::min);
+        let max_y = points.iter().map(|p| p.y).fold(f64::NEG_INFINITY, f64::max);
+        assert!((min_x - 2.0).abs() < 1e-6);
+        assert!((max_x - 14.0).abs() < 1e-6);
+        assert!((min_y - 3.0).abs() < 1e-6);
+        assert!((max_y - 12.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn extended_bigfont_metadata_has_separate_character_width() {
+        let metrics = parse_bigfont_metrics(&[
+            b'F' as i16, b'O' as i16, b'N' as i16, b'T' as i16, 0, 64, 0, 2, 32, 0,
+        ]).unwrap();
+        assert!(metrics.extended);
+        assert!(metrics.vertical_dual);
+        assert_eq!(metrics.height, 64.0);
+        assert_eq!(metrics.width, 32.0);
     }
 
     #[test]

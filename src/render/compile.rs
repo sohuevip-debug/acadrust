@@ -1,8 +1,6 @@
 //! Walk a drawing into a [`Scene`](super::Scene).
 
-use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
 
 use crate::document::CadDocument;
 use crate::entities::{EntityType, Insert, LwPolyline, Text};
@@ -51,11 +49,9 @@ pub(crate) fn compile(doc: &CadDocument, options: &CompileOptions) -> Scene {
         stack: HashSet::new(),
         font_dirs: &options.font_dirs,
         font_files: &options.font_files,
-        font_aliases: &options.font_aliases,
         font_encodings: &options.font_encodings,
         resource_dirs: &options.resource_dirs,
         fonts: HashMap::new(),
-        ttf_fonts: RefCell::new(HashMap::new()),
         sheet,
         pattern_scale: 1.0,
         viewport_frozen: HashSet::new(),
@@ -108,12 +104,9 @@ struct Compiler<'a> {
     stack: HashSet<String>,
     font_dirs: &'a [std::path::PathBuf],
     font_files: &'a [(String, Vec<u8>)],
-    font_aliases: &'a [(String, String)],
     font_encodings: &'a [(String, String)],
     resource_dirs: &'a [std::path::PathBuf],
     fonts: HashMap<String, Option<FaceFont>>,
-    /// Parsed TrueType faces shared by every style that resolves to the same file.
-    ttf_fonts: RefCell<HashMap<String, Rc<super::ttf::TtfFont>>>,
     /// Layout tab. Lineweights are paper millimetres, and viewports open model space.
     sheet: bool,
     /// Extra multiplier for linetype lengths. Viewport contents use the
@@ -260,17 +253,12 @@ enum FaceFont {
         big_fonts: Vec<(super::shx::ShapeFont, &'static encoding_rs::Encoding)>,
         fallback: super::shx::ShapeFont,
     },
-    TrueType {
-        primary: Rc<super::ttf::TtfFont>,
-        big_fonts: Vec<(super::shx::ShapeFont, &'static encoding_rs::Encoding)>,
-        fallback: super::shx::ShapeFont,
-    },
 }
 
 impl FaceFont {
     /// Glyph advance in the primary face's cap-height coordinate system.
     /// BIGFONT candidates are encoded independently and normalized to the
-    /// primary face so measurement and visible placement use the same metrics.
+    /// primary SHX so measurement and visible placement use the same metrics.
     fn glyph_advance(&self, ch: char) -> f64 {
         match self {
             Self::Shape(font) => font.glyph_for_char(ch).1,
@@ -294,25 +282,6 @@ impl FaceFont {
                 }
                 fallback.glyph_for_char('?').1 * primary.above() / fallback.above()
             }
-            Self::TrueType { primary, big_fonts, fallback } => {
-                if let Some(glyph) = primary.glyph(ch) {
-                    return glyph.advance;
-                }
-                if !ch.is_ascii() {
-                    let character = ch.to_string();
-                    for (font, encoding) in big_fonts {
-                        let bytes = encoding.encode(&character).0;
-                        if bytes.len() == 2 {
-                            let number = u16::from_be_bytes([bytes[0], bytes[1]]);
-                            if font.contains_number(number) {
-                                return font.glyph(number).1 * primary.above() / font.above();
-                            }
-                        }
-                    }
-                    return fallback.glyph_for_char('?').1 * primary.above() / fallback.above();
-                }
-                fallback.glyph_for_char(ch).1 * primary.above() / fallback.above()
-            }
         }
     }
 
@@ -320,14 +289,13 @@ impl FaceFont {
         match self {
             Self::Shape(font) => font.above(),
             Self::ShapeWithBig { primary, .. } => primary.above(),
-            Self::TrueType { primary, .. } => primary.above(),
         }
     }
 }
 
 fn is_ttf_name(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
-    [".ttf", ".ttc", ".otf", ".woff", ".woff2"]
+    [".ttf", ".ttc", ".otf"]
         .iter()
         .any(|ext| lower.ends_with(ext))
 }
@@ -1777,10 +1745,6 @@ impl Compiler<'_> {
                 super::text_draw::place_label_with_big_fonts(
                     primary, big_fonts, fallback, label,
                 ),
-            Some(FaceFont::TrueType { primary, big_fonts, fallback }) =>
-                super::text_draw::place_label_with_ttf(
-                    primary, big_fonts, fallback, label,
-                ),
         };
         let mut style = resolve_style(self.doc, entity.common(), frame, &self.visual, self.sheet);
         apply_face_color(&mut style.rgb, self.visual.face_color);
@@ -1858,23 +1822,6 @@ impl Compiler<'_> {
         let style = doc.text_styles.get(style_name);
         if let Some(style) = style {
             if let Some(font) = self.load_style_font(style) {
-                let ttf_name = if !style.true_type_font.is_empty() {
-                    style.true_type_font.as_str()
-                } else if is_ttf_name(&style.font_file)
-                    || is_ttf_name(self.font_resource_name(&style.font_file))
-                {
-                    style.font_file.as_str()
-                } else {
-                    ""
-                };
-                if !ttf_name.is_empty()
-                    && !self.ttf_fonts.borrow().contains_key(&font_file_stem(self.font_resource_name(ttf_name)))
-                {
-                    let missing = lower_file_name(ttf_name);
-                    if !self.scene.missing_fonts.contains(&missing) {
-                        self.scene.missing_fonts.push(missing);
-                    }
-                }
                 return Some(font);
             }
             for name in [&style.font_file, &style.true_type_font, &style.big_font_file] {
@@ -1986,35 +1933,8 @@ impl Compiler<'_> {
             }
         }
 
-        // TrueType/OpenType styles use actual outline contours, not a raster
-        // canvas or the SHX fallback. Prefer the explicit TTF face name; some
-        // DWGs omit the extension from true_type_font.
-        let ttf_name = if !style.true_type_font.is_empty() {
-            style.true_type_font.as_str()
-        } else if is_ttf_name(&style.font_file)
-            || is_ttf_name(self.font_resource_name(&style.font_file))
-        {
-            style.font_file.as_str()
-        } else {
-            ""
-        };
-        if !ttf_name.is_empty() {
-            let true_type = self.load_ttf_font(ttf_name);
-            if let Some(primary) = true_type {
-                let fallback = self
-                    .font_data("simplex.shx")
-                    .and_then(super::shx::ShapeFont::load_bytes)
-                    .unwrap_or_else(super::stroke_font::font);
-                return Some(FaceFont::TrueType {
-                    primary,
-                    big_fonts,
-                    fallback,
-                });
-            }
-        }
-
-        // If no usable TrueType face was resolved, retain the vector SHX
-        // fallback chain so unsupported font resources never hide text.
+        // The renderer stays vector-only: TTF-named styles use their mapped
+        // SHX face when available, otherwise simplex + the CJK BIGFONT chain.
         if primary_shape.is_some() || !big_fonts.is_empty() || configured_big || is_ttf_name(primary_name) {
             let western_fallback = self.font_data("simplex.shx")
                 .and_then(super::shx::ShapeFont::load_bytes)
@@ -2038,46 +1958,13 @@ impl Compiler<'_> {
         None
     }
 
-    fn load_ttf_font(&self, requested: &str) -> Option<Rc<super::ttf::TtfFont>> {
-        let key = font_file_stem(self.font_resource_name(requested));
-        if let Some(font) = self.ttf_fonts.borrow().get(&key).cloned() {
-            return Some(font);
-        }
-        let font = self
-            .font_data(requested)
-            .and_then(super::ttf::TtfFont::load_bytes)
-            .or_else(|| {
-                find_font_file(self.font_dirs, requested, &["ttf", "ttc", "otf", "woff", "woff2"])
-                    .and_then(|path| std::fs::read(path).ok())
-                    .and_then(|bytes| super::ttf::TtfFont::load_bytes(&bytes))
-            })?;
-        let font = Rc::new(font);
-        self.ttf_fonts.borrow_mut().insert(key, font.clone());
-        Some(font)
-    }
-
-    fn font_resource_name<'a>(&'a self, requested: &'a str) -> &'a str {
+    fn font_data(&self, requested: &str) -> Option<&[u8]> {
         let requested_file = font_file_name(requested);
         let requested_stem = font_file_stem(requested);
-        self.font_aliases
-            .iter()
-            .find_map(|(alias, target)| {
-                let alias_file = font_file_name(alias);
-                let alias_stem = font_file_stem(alias);
-                (alias_file == requested_file || alias_stem == requested_stem)
-                    .then_some(target.as_str())
-            })
-            .unwrap_or(requested)
-    }
-
-    fn font_data(&self, requested: &str) -> Option<&[u8]> {
-        let resolved = self.font_resource_name(requested);
-        let resolved_file = font_file_name(resolved);
-        let resolved_stem = font_file_stem(resolved);
         self.font_files.iter().find_map(|(name, bytes)| {
             let file = font_file_name(name);
             let stem = font_file_stem(name);
-            (file == resolved_file || stem == resolved_stem).then_some(bytes.as_slice())
+            (file == requested_file || stem == requested_stem).then_some(bytes.as_slice())
         })
     }
 

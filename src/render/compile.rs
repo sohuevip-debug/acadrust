@@ -1743,7 +1743,7 @@ impl Compiler<'_> {
             Some(FaceFont::Shape(font)) => super::text_draw::place_label(font, label),
             Some(FaceFont::ShapeWithBig { primary, big_fonts, fallback }) =>
                 super::text_draw::place_label_with_big_fonts(
-                    primary, &big_fonts, fallback, label,
+                    primary, big_fonts, fallback, label,
                 ),
         };
         let mut style = resolve_style(self.doc, entity.common(), frame, &self.visual, self.sheet);

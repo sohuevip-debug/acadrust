@@ -478,44 +478,89 @@ fn explode_table(table: &Table) -> Vec<EntityType> {
                     TableCellContentType::Value | TableCellContentType::Field
                 )
             });
+            // Style precedence is cell -> row -> column -> table base style,
+            // evaluated independently for each property override.
+            let style_chain = [
+                cell.style.as_ref(),
+                row.style.as_ref(),
+                table.columns.get(column_index).and_then(|column| column.style.as_ref()),
+                table.base_style.as_ref(),
+            ];
+            let style_for = |property| {
+                style_chain
+                    .iter()
+                    .flatten()
+                    .copied()
+                    .find(|style| style.sets(property))
+            };
+            let height = content
+                .filter(|content| content.sets(CellStylePropertyFlags::TEXT_HEIGHT))
+                .map(|content| content.text_height)
+                .filter(|height| height.is_finite() && *height > 0.0)
+                .or_else(|| style_for(CellStylePropertyFlags::TEXT_HEIGHT)
+                    .map(|style| style.text_height)
+                    .filter(|height| height.is_finite() && *height > 0.0))
+                .or_else(|| content.map(|content| content.text_height)
+                    .filter(|height| height.is_finite() && *height > 0.0))
+                .unwrap_or(2.5);
+            let margin_left = style_for(CellStylePropertyFlags::MARGIN_LEFT)
+                .map(|style| style.margin_left).unwrap_or(0.0);
+            let margin_right = style_for(CellStylePropertyFlags::MARGIN_RIGHT)
+                .map(|style| style.margin_right).unwrap_or(0.0);
+            let margin_top = style_for(CellStylePropertyFlags::MARGIN_TOP)
+                .map(|style| style.margin_top).unwrap_or(0.0);
+            let margin_bottom = style_for(CellStylePropertyFlags::MARGIN_BOTTOM)
+                .map(|style| style.margin_bottom).unwrap_or(0.0);
+            let left = x[column_index] + margin_left;
+            let right = x[column_end + 1] - margin_right;
+            let bottom = y[row_index] + margin_bottom;
+            let top = y[row_end + 1] - margin_top;
+            let alignment = content
+                .filter(|content| content.sets(CellStylePropertyFlags::ALIGNMENT))
+                .map(|content| content.alignment)
+                .or_else(|| style_for(CellStylePropertyFlags::ALIGNMENT).map(|style| style.alignment))
+                .filter(|alignment| (1..=9).contains(alignment))
+                .unwrap_or(5);
+            let anchor_x = match alignment {
+                1 | 4 | 7 => left,
+                3 | 6 | 9 => right,
+                _ => (left + right) * 0.5,
+            };
+            let anchor_y = match alignment {
+                1 | 2 | 3 => top,
+                7 | 8 | 9 => bottom,
+                _ => (bottom + top) * 0.5,
+            };
             let mut text = MText::with_value(
                 value,
-                point(
-                    (x[column_index] + x[column_end + 1]) * 0.5,
-                    (y[row_index] + y[row_end + 1]) * 0.5,
-                ),
+                point(anchor_x, anchor_y),
             )
-            .with_height(
-                content
-                    .map(|content| content.text_height)
-                    .filter(|height| height.is_finite() && *height > 0.0)
-                    .unwrap_or(2.5),
-            )
-            .with_width((x[column_end + 1] - x[column_index]).max(0.0));
+            .with_height(height)
+            .with_width((right - left).max(0.0));
             text.common = inherit_common(&table.common);
             text.normal = normal;
             text.rotation = content
-                .map(|content| {
-                    if content.rotation.is_finite() && content.rotation.abs() > 1e-12 {
-                        content.rotation
-                    } else {
-                        cell.rotation
-                    }
-                })
+                .filter(|content| content.sets(CellStylePropertyFlags::ROTATION))
+                .map(|content| content.rotation)
+                .or_else(|| style_for(CellStylePropertyFlags::ROTATION).map(|style| style.rotation))
+                .filter(|rotation| rotation.is_finite())
                 .unwrap_or(cell.rotation);
+            if let Some(color) = content
+                .filter(|content| content.sets(CellStylePropertyFlags::CONTENT_COLOR))
+                .map(|content| content.color)
+                .or_else(|| style_for(CellStylePropertyFlags::CONTENT_COLOR).map(|style| style.content_color))
+            {
+                text.common.color = color;
+            }
             if let Some(style_name) = content
                 .map(|content| content.text_style_name.as_str())
                 .filter(|name| !name.is_empty())
-                .or_else(|| {
-                    cell.style
-                        .as_ref()
-                        .map(|style| style.text_style_name.as_str())
-                        .filter(|name| !name.is_empty())
-                })
+                .or_else(|| style_for(CellStylePropertyFlags::TEXT_STYLE)
+                    .map(|style| style.text_style_name.as_str())
+                    .filter(|name| !name.is_empty()))
             {
                 text.style = style_name.to_string();
             }
-            text.attachment_point = AttachmentPoint::MiddleCenter;
             result.push(EntityType::MText(Box::new(text)));
         }
     }

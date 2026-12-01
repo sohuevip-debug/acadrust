@@ -747,10 +747,13 @@ mod tests {
     #[test]
     fn zero_width_bigfont_metadata_uses_measured_glyph_advance() {
         let mut shapes = HashMap::new();
-        shapes.insert(0x4e2d, ShapeDef {
-            // Pen-down, draw a four-unit horizontal stroke, pen-up, end.
-            codes: vec![1, 8, 4, 0, 0],
-        });
+        shapes.insert(
+            0x4e2d,
+            ShapeDef {
+                // Pen-down, draw a four-unit horizontal stroke, pen-up, end.
+                codes: vec![1, 8, 4, 0, 0],
+            },
+        );
         let font = ShapeFont {
             above: 64.0,
             shapes,

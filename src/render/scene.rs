@@ -396,6 +396,11 @@ impl Scene {
                 );
             } else {
                 for curve in &stroke.curves {
+                    // Conservative projected bounds reject distant curves before
+                    // evaluating their 32-segment pick approximation.
+                    if !curve_may_hit_screen(curve, view, (width, height), x, y, tolerance) {
+                        continue;
+                    }
                     let mut previous = None;
                     super::curves::for_each_curve_sample(curve, 32, |point| {
                         if let Some(start) = previous {
@@ -526,6 +531,48 @@ fn consider_pick<'a>(
     if better {
         *best = Some((source, distance, depth));
     }
+}
+
+/// Cheap conservative screen-space broad phase for analytic curves.
+fn curve_may_hit_screen(
+    curve: &Curve,
+    view: &super::View,
+    viewport_px: (u32, u32),
+    x: f64,
+    y: f64,
+    tolerance: f64,
+) -> bool {
+    let points: Vec<Vector3> = match curve {
+        Curve::Line { start, end } => vec![*start, *end],
+        Curve::Elliptic { center, u, v, .. } => vec![
+            *center + *u + *v,
+            *center + *u - *v,
+            *center - *u + *v,
+            *center - *u - *v,
+        ],
+        Curve::Cubic { p0, p1, p2, p3, weights } => {
+            // Positive rational weights keep the curve inside its control hull.
+            // For other weights, skip the broad phase rather than risk a false miss.
+            if weights.iter().any(|weight| !weight.is_finite() || *weight <= 0.0) {
+                return true;
+            }
+            vec![*p0, *p1, *p2, *p3]
+        }
+    };
+    let mut min_x = f64::INFINITY;
+    let mut min_y = f64::INFINITY;
+    let mut max_x = f64::NEG_INFINITY;
+    let mut max_y = f64::NEG_INFINITY;
+    for point in points {
+        let projected = view.project(point, viewport_px.0, viewport_px.1);
+        min_x = min_x.min(projected.x);
+        min_y = min_y.min(projected.y);
+        max_x = max_x.max(projected.x);
+        max_y = max_y.max(projected.y);
+    }
+    let margin = tolerance.max(0.0);
+    x >= min_x - margin && x <= max_x + margin
+        && y >= min_y - margin && y <= max_y + margin
 }
 
 fn pick_segments<'a, I>(

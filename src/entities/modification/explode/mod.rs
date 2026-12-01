@@ -859,4 +859,36 @@ mod table_render_tests {
         assert_eq!(backgrounds[0].common.color, crate::types::Color::RED);
         assert_eq!(backgrounds[0].paths.len(), 1);
     }
+
+    #[test]
+    fn table_cell_style_controls_text_alignment_height_and_margins() {
+        let mut table = Table::new(Vector3::ZERO, 1, 1);
+        table.set_uniform_row_height(1.0);
+        table.set_cell_text(0, 0, "Cell");
+        let mut style = CellStyle::new();
+        style.property_flags |= CellStylePropertyFlags::ALIGNMENT
+            | CellStylePropertyFlags::TEXT_HEIGHT
+            | CellStylePropertyFlags::MARGIN_LEFT
+            | CellStylePropertyFlags::MARGIN_TOP
+            | CellStylePropertyFlags::MARGIN_RIGHT
+            | CellStylePropertyFlags::MARGIN_BOTTOM;
+        style.alignment = 1;
+        style.text_height = 0.5;
+        style.margin_left = 0.1;
+        style.margin_top = 0.2;
+        style.margin_right = 0.3;
+        style.margin_bottom = 0.1;
+        table.rows[0].cells[0].style = Some(style);
+
+        let parts = explode_table(&table);
+        let text = parts.iter().find_map(|part| match part {
+            EntityType::MText(text) => Some(text),
+            _ => None,
+        }).expect("table cell text");
+        assert_eq!(text.attachment_point, AttachmentPoint::TopLeft);
+        assert!((text.insertion_point.x - 0.1).abs() < 1e-9);
+        assert!((text.insertion_point.y - 0.8).abs() < 1e-9);
+        assert!((text.height - 0.5).abs() < 1e-9);
+        assert!((text.rectangle_width - 2.1).abs() < 1e-9);
+    }
 }

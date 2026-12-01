@@ -127,6 +127,12 @@ impl TtfFont {
         // outlines, so discard the builder whenever outlining returns None.
         let has_outline = face.outline_glyph(glyph_id, &mut builder).is_some();
         let contours = if has_outline { builder.finish() } else { Vec::new() };
+        // Keep spacing glyphs, but let the SHX/BIGFONT chain replace visible
+        // characters whose TTF face has no vector outline (e.g. bitmap-only).
+        if contours.is_empty() && !ch.is_whitespace() {
+            self.cache.borrow_mut().insert(ch, None);
+            return None;
+        }
         let glyph = Some(TtfGlyph { contours, advance });
         self.cache.borrow_mut().insert(ch, glyph.clone());
         glyph

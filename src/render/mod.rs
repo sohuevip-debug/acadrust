@@ -10,9 +10,9 @@
 //! including Realistic, Conceptual, Shades of Gray, Sketchy, and X-Ray.
 //! A custom style uses the object's face and edge fields.
 //!
-//! Text styles whose SHX or TrueType file is not available are drawn with
-//! [`acadrust_shx`], an original single-stroke font. Shape-file styles are
-//! left unresolved. The [advance table](#stroke-font-advances) lists every
+//! Text is rendered only from SHX/SHP stroke geometry. Styles that name a
+//! TrueType face deliberately fall back to SHX (simplex for Western text and
+//! the configured Big Font for CJK); no text bitmap atlas is generated. The [advance table](#stroke-font-advances) lists every
 //! glyph, the Unicode scalar the renderer uses to select it, and the
 //! `data-advance` width used when that glyph is drawn in an SVG sheet.
 

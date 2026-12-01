@@ -2,7 +2,7 @@ import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 
-const drawings = process.argv.slice(2);
+// Capture both overview and magnified detail from the real WebGPU canvas.\nconst drawings = process.argv.slice(2);
 if (!drawings.length) throw new Error("Pass one or more DWG/DXF paths.");
 await mkdir("artifacts", { recursive: true });
 

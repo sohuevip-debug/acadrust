@@ -522,7 +522,7 @@
         hoverFrame = 0;
       };
       const hoverEntity = (point) => {
-        if (!viewer) return;
+        if (!viewer || measuring) return;
         pendingHoverPoint = point;
         if (hoverFrame) return;
         const serial = hoverSerial;
@@ -622,7 +622,7 @@
         const mode = drag.mode;
         const moved = drag.moved;
         drag = null;
-        canvas.style.cursor = "default";
+        canvas.style.cursor = measuring ? "crosshair" : "default";
         if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
         if (allowSelect && mode === "select" && !moved) selectEntity(event);
       };
@@ -636,7 +636,7 @@
       });
       canvas.addEventListener("lostpointercapture", () => {
         drag = null;
-        canvas.style.cursor = "default";
+        canvas.style.cursor = measuring ? "crosshair" : "default";
       });
 
       layoutInput.addEventListener("change", () => {

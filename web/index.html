@@ -41,7 +41,7 @@
       .property-row { display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 8px; padding: 7px 2px; border-bottom: 1px solid #edf0f2; }
       .property-key { color: #71808a; }
       .property-value { overflow-wrap: anywhere; white-space: pre-wrap; }
-      #viewcube { position: fixed; top: 14px; right: 14px; width: 112px; height: 132px; z-index: 2; touch-action: none; opacity: .78; }
+      #viewcube { display: none; position: fixed; top: 14px; right: 14px; width: 112px; height: 132px; z-index: 2; touch-action: none; opacity: .78; }
       #viewcube canvas { display: block; width: 100%; height: 100%; }
       #bottom-toolbar { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; align-items: stretch; gap: 2px; max-width: calc(100vw - 24px); padding: 8px 10px; border: 1px solid #e5e8ea; border-radius: 15px; background: rgba(255,255,255,.88); box-shadow: 0 5px 24px #26343d1c; backdrop-filter: blur(14px); z-index: 5; overflow-x: auto; }
       .tool-button { min-width: 62px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 5px 8px; border: 0; border-radius: 9px; background: transparent; color: #60727e; font-size: 12px; white-space: nowrap; }
@@ -163,7 +163,7 @@
         // individual drawings do not explicitly name those fallback files.
         const requested = new Set(["simplex.shx", "gbcbig.shx"]);
         for (let i = 0; i + 4 < styles.length; i += 5) {
-          for (const name of [styles[i + 1], styles[i + 2]]) {
+          for (const name of [styles[i + 1], styles[i + 2], styles[i + 3]]) {
             const file = basename(name);
             if (file && (!file.includes(".") || /\.(shx|shp)$/i.test(file))) requested.add(file);
           }
@@ -407,7 +407,7 @@
       };
 
       const resizeCanvas = () => {
-        const scale = window.devicePixelRatio || 1;
+        const scale = Math.min(window.devicePixelRatio || 1, 1.5);
         const width = Math.max(1, Math.round(canvas.clientWidth * scale));
         const height = Math.max(1, Math.round(canvas.clientHeight * scale));
         if (canvas.width === width && canvas.height === height) {
@@ -486,6 +486,8 @@
           if (serial === loadSerial) {
             console.error(error);
             viewer = null;
+            is3dModel = false;
+            document.querySelector("#viewcube").style.display = "none";
             refreshLayers();
             refreshAssembly();
             refreshProperties();
@@ -533,10 +535,10 @@
           pendingPanY = 0;
           if (!active) return;
           try {
-            if (zoomPoint && zoomLog !== 0) {
-              active.zoom_at(Math.exp(zoomLog), zoomPoint.x, zoomPoint.y);
+            const factor = zoomPoint && zoomLog !== 0 ? Math.exp(zoomLog) : 1;
+            if (factor !== 1 || panX !== 0 || panY !== 0) {
+              active.navigate(factor, zoomPoint?.x ?? 0, zoomPoint?.y ?? 0, panX, panY);
             }
-            if (panX !== 0 || panY !== 0) active.pan(panX, panY);
           } catch (error) {
             console.error(error);
             setStatus(`Viewer error: ${error}`);
@@ -624,7 +626,7 @@
           return;
         }
         if (event.button !== 1 && event.button !== 2) return;
-        const mode = event.button === 2 ? "orbit" : event.shiftKey ? "roll" : "pan";
+        const mode = event.button === 2 ? (is3dModel ? "orbit" : "pan") : event.shiftKey ? "roll" : "pan";
         drag = { id: event.pointerId, mode, x: point.x, y: point.y, cx: event.clientX, cy: event.clientY, moved: false };
         canvas.setPointerCapture(event.pointerId);
         canvas.style.cursor = mode === "pan" ? "grabbing" : "crosshair";

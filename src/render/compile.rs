@@ -246,6 +246,16 @@ const UNBOUNDED: (Vector3, Vector3) = (
     },
 );
 
+enum FaceFont {
+    Shape(super::shx::ShapeFont),
+    ShapeWithBig {
+        primary: super::shx::ShapeFont,
+        big: Option<super::shx::ShapeFont>,
+        fallback: super::shx::ShapeFont,
+        encoding: &'static encoding_rs::Encoding,
+    },
+}
+
 fn is_ttf_name(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     [".ttf", ".ttc", ".otf"]

@@ -201,32 +201,6 @@ impl Viewer {
         names
     }
 
-    /// Block definitions for the lightweight drawing structure browser.
-    /// Each entry is encoded as name, entity count, description, and xref path.
-    pub fn block_catalog(&self) -> Vec<String> {
-        let mut records: Vec<_> = self.document.block_records.iter()
-            .filter(|record| !record.is_model_space() && !record.is_paper_space() && !record.is_layout())
-            .collect();
-        records.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
-        let mut result = Vec::with_capacity(records.len() * 4);
-        for record in records {
-            result.push(record.name.clone());
-            result.push(record.entity_handles.len().to_string());
-            result.push(record.description.clone());
-            result.push(record.xref_path.clone());
-        }
-        result
-    }
-
-    /// INSERT entity handles that reference a named block definition.
-    /// Handles can be passed to select_entity_by_handle for inspection.
-    pub fn block_instances(&self, block_name: String) -> Vec<String> {
-        self.document.block_records.iter()
-            .find(|(name, _)| name.eq_ignore_ascii_case(&block_name))
-            .map(|(_, record)| record.insert_handles.iter().map(ToString::to_string).collect())
-            .unwrap_or_default()
-    }
-
     /// Select model space or a named layout tab and frame it.
     pub fn set_layout(&mut self, name: String) -> Result<(), JsValue> {
         let trimmed = name.trim();
@@ -384,19 +358,6 @@ impl Viewer {
         self.renderer.set_selection(handle);
         self.refresh_selection()?;
         Ok(handle.map(|handle| handle.to_string()))
-    }
-
-    /// Select an entity by its drawing handle from the structure browser.
-    pub fn select_entity_by_handle(&mut self, handle_text: String) -> Result<(), JsValue> {
-        let raw = handle_text.trim().trim_start_matches("0x").trim_start_matches("0X");
-        let value = u64::from_str_radix(raw, 16)
-            .map_err(|_| js_error(format!("invalid entity handle: {handle_text}")))?;
-        let handle = acadrust::Handle::new(value);
-        if self.document.get_entity(handle).is_none() {
-            return Err(js_error(format!("entity not found: {handle_text}")));
-        }
-        self.renderer.set_selection(Some(handle));
-        self.refresh_selection()
     }
 
     /// Text style font references: style name, primary font, big font,

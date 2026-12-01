@@ -110,6 +110,11 @@
       let measureAnnotations = [];
 
       const setStatus = (message) => { status.textContent = message; };
+      const disposeViewer = (target) => {
+        if (!target) return;
+        try { if (typeof target.free === "function") target.free(); }
+        catch (error) { console.warn("Viewer resource cleanup failed", error); }
+      };
 
       // Resolve referenced SHX files silently from the cad-data font index.
       const fontIndexUrl = "https://raw.githubusercontent.com/mlightcad/cad-data/main/fonts/fonts.json";
@@ -125,6 +130,9 @@
           fontIndexPromise = fetch(fontIndexUrl).then((response) => {
             if (!response.ok) throw new Error(`font index HTTP ${response.status}`);
             return response.json();
+          }).catch((error) => {
+            fontIndexPromise = null;
+            throw error;
           });
         }
         return fontIndexPromise;
@@ -248,6 +256,7 @@
             try {
               viewer.set_layer_visibility(name, visibility.checked);
               refreshLayers();
+              refreshProperties();
             } catch (error) { setStatus(`图层显示状态修改失败：${error}`); refreshLayers(); }
           });
           visibilityLabel.append(visibility, document.createTextNode("显示"));
@@ -260,6 +269,7 @@
             try {
               viewer.set_layer_frozen(name, freeze.checked);
               refreshLayers();
+              refreshProperties();
             } catch (error) { setStatus(`图层冻结状态修改失败：${error}`); refreshLayers(); }
           });
           freezeLabel.append(freeze, document.createTextNode("冻结"));
@@ -388,26 +398,29 @@
         const sizeMb = drawing.size / (1024 * 1024);
         const sizeLabel = sizeMb >= 1 ? `${sizeMb.toFixed(1)} MB` : `${Math.max(1, Math.round(drawing.size / 1024))} KB`;
         setStatus(`准备打开 ${drawing.name}（${sizeLabel}）…`);
+        let pendingViewer = null;
         try {
           const extension = drawing.name.split(".").pop()?.toLowerCase();
           if (!["dwg", "dxf"].includes(extension)) throw new Error("目前仅支持 DWG / DXF 二维图纸");
           const bytes = await readDrawingBytes(drawing, serial);
           if (serial !== loadSerial) return;
           setStatus(`正在解析并绘制 ${drawing.name}…`);
-          const nextViewer = await create_viewer_from_file(canvas, bytes, drawing.name);
-          if (serial !== loadSerial) return;
+          pendingViewer = await create_viewer_from_file(canvas, bytes, drawing.name);
+          if (serial !== loadSerial) { disposeViewer(pendingViewer); return; }
           setStatus(`正在匹配 SHX 字体…`);
-          const loadedFonts = await installAutomaticFonts(nextViewer);
-          if (serial !== loadSerial) return;
-          const layout = populateLayouts(nextViewer.layout_names(), preferredLayout);
-          if (layout === "Model") nextViewer.render();
-          else nextViewer.set_layout(layout);
-          viewer = nextViewer;
+          const loadedFonts = await installAutomaticFonts(pendingViewer);
+          if (serial !== loadSerial) { disposeViewer(pendingViewer); return; }
+          const layout = populateLayouts(pendingViewer.layout_names(), preferredLayout);
+          if (layout === "Model") pendingViewer.render();
+          else pendingViewer.set_layout(layout);
+          viewer = pendingViewer;
+          pendingViewer = null;
           refreshLayers();
           refreshProperties();
           setControlsEnabled(true);
           setStatus(`${drawing.name} 已打开${layout === "Model" ? "" : `（布局 ${layout}）`}，自动匹配 ${loadedFonts} 个 SHX 字体`);
         } catch (error) {
+          disposeViewer(pendingViewer);
           if (serial === loadSerial) {
             console.error(error);
             viewer = null;
@@ -695,6 +708,7 @@
         if (activeFileReader && activeFileReader.readyState === FileReader.LOADING) activeFileReader.abort();
         cancelPendingCameraInput();
         drawing = file;
+        disposeViewer(viewer);
         viewer = null;
         refreshLayers();
         refreshProperties();

@@ -61,6 +61,14 @@ try {
     }
     await page.waitForTimeout(1200);
     const stem = name.replace(/\.(dwg|dxf)$/i, "");
+    // Hide DOM overlays before capture: Playwright element screenshots are
+    // compositor captures and can include fixed-position siblings above canvas.
+    await page.addStyleTag({ content: `
+      #status, #measure-overlay, #layers, #properties, #view-options,
+      #bottom-toolbar, #file, body::after { display: none !important; }
+      html, body { background: #ff00ff !important; }
+      #canvas { position: fixed !important; inset: 0 !important; z-index: 2147483647 !important; }
+    ` });
     const canvasShot = await page.locator("#canvas").screenshot({ path: `artifacts/${stem}-canvas.png` });
     const png = PNG.sync.read(canvasShot);
     const background = [...png.data.slice(0, 4)];

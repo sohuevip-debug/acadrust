@@ -643,6 +643,20 @@ fn skip_command(
             }
             0
         }
+        11 => 5,
+        12 => 3,
+        13 => {
+            while *index + 1 < codes.len() {
+                let dx = codes[*index];
+                let dy = codes[*index + 1];
+                *index += 2;
+                if dx == 0 && dy == 0 {
+                    break;
+                }
+                *index += 1; // one bulge byte for each nonterminal segment
+            }
+            0
+        }
         _ => 0,
     };
     *index += extra;
@@ -651,6 +665,24 @@ fn skip_command(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vertical_gate_skips_complete_arc_command_payloads() {
+        let fractional = [11, 1, 2, 3, 4, 5, 99];
+        let mut index = 0;
+        skip_command(&fractional, &mut index, None, false);
+        assert_eq!(fractional[index], 99);
+
+        let bulge = [12, 1, 2, 3, 99];
+        let mut index = 0;
+        skip_command(&bulge, &mut index, None, false);
+        assert_eq!(bulge[index], 99);
+
+        let polyarc = [13, 1, 2, 3, 4, 5, 6, 0, 0, 99];
+        let mut index = 0;
+        skip_command(&polyarc, &mut index, None, false);
+        assert_eq!(polyarc[index], 99);
+    }
 
     #[test]
     fn shp_letter_advances_and_strokes() {

@@ -926,11 +926,12 @@ mod table_render_tests {
         style.top_border.line_weight = crate::types::LineWeight::Value(50);
         table.rows[0].cells[0].style = Some(style);
 
+        let top_y = table.rows[0].height;
         let parts = explode_table(&table);
         let top = parts.iter().find_map(|part| match part {
             EntityType::Line(line)
-                if (line.start.y - 1.0).abs() < 1e-9
-                    && (line.end.y - 1.0).abs() < 1e-9 => Some(line),
+                if (line.start.y - top_y).abs() < 1e-9
+                    && (line.end.y - top_y).abs() < 1e-9 => Some(line),
             _ => None,
         }).expect("top border should be emitted");
         assert_eq!(top.common.color, crate::types::Color::from_rgb(12, 34, 56));
@@ -946,10 +947,11 @@ mod table_render_tests {
         style.top_border.invisible = true;
         table.rows[0].cells[0].style = Some(style);
 
+        let top_y = table.rows[0].height;
         let parts = explode_table(&table);
         let top_count = parts.iter().filter(|part| match part {
             EntityType::Line(line) => {
-                (line.start.y - 1.0).abs() < 1e-9 && (line.end.y - 1.0).abs() < 1e-9
+                (line.start.y - top_y).abs() < 1e-9 && (line.end.y - top_y).abs() < 1e-9
             }
             _ => false,
         }).count();

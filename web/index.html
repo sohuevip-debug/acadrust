@@ -78,7 +78,7 @@
       <label>布局<select id="layout" disabled title="切换模型空间和图纸布局"><option value="Model">模型</option></select></label>
     </div>
     <nav id="bottom-toolbar" aria-label="图纸工具">
-      <button class="tool-button" id="open-drawing" type="button" title="打开 DWG / DXF"><span class="tool-icon">▱</span><span>打开</span></button>
+      <button class="tool-button" id="open-drawing" type="button" title="打开图纸或三维模型"><span class="tool-icon">▱</span><span>打开</span></button>
       <button class="tool-button" id="toggle-assembly" type="button" title="三维装配结构" hidden><span class="tool-icon">▤</span><span>结构</span></button>
       <button class="tool-button" id="measure" type="button" disabled title="依次点击两个点测量距离"><span class="tool-icon">⌁</span><span>距离</span></button>
       <button class="tool-button" id="measure-area" type="button" disabled title="依次点击多边形顶点，按 Enter 完成面积测量"><span class="tool-icon">▱</span><span>面积</span></button>
@@ -725,6 +725,8 @@
         cancelPendingCameraInput();
         drawing = fileInput.files?.[0] ?? null;
         viewer = null;
+        is3dModel = false;
+        document.querySelector("#viewcube").style.display = "none";
         refreshLayers();
         refreshAssembly();
         refreshProperties();

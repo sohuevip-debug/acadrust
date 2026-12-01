@@ -23,6 +23,11 @@
       .layer-controls { display: flex; align-items: center; gap: 8px; color: #aab6bf; font-size: 12px; }
       .layer-controls label { display: inline-flex; gap: 3px; }
       .layer-state { grid-column: 1 / -1; color: #8998a3; font-size: 11px; }
+      #font-status { margin-top: 18px; border-top: 1px solid #46545f; padding-top: 10px; }
+      #font-status h3 { margin: 0 0 8px; font-size: 13px; }
+      .font-row { padding: 6px 2px; border-bottom: 1px solid #394650; overflow-wrap: anywhere; }
+      .font-row small { display: block; margin-top: 3px; color: #9eabb5; }
+      .font-missing { color: #f0bd75; }
       #properties { position: fixed; right: 0; top: 48px; bottom: 0; width: 260px; box-sizing: border-box; overflow: auto; padding: 10px; background: #26313a; border-left: 1px solid #46545f; }
       #properties h2 { margin: 0 0 10px; font-size: 14px; font-weight: 600; }
       .property-row { display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 8px; padding: 6px 2px; border-bottom: 1px solid #394650; }
@@ -36,7 +41,7 @@
   <body>
     <header>
       <label>DWG/DXF <input id="file" type="file" accept=".dwg,.dxf"></label>
-      <label>SHX/SHP <input id="font" type="file" accept=".shx,.shp"></label>
+      <label>字体文件 <input id="font" type="file" accept=".shx,.shp,.ttf,.ttc,.otf" multiple></label>
       <label>Visual style
         <select id="visual-style" disabled>
           <option value="ActiveViewport">Active viewport</option>
@@ -66,7 +71,7 @@
       <button id="rotate-right" type="button" disabled title="Roll clockwise">Roll right</button>
       <span id="status">Choose a drawing. Left click selects, scroll zooms, middle mouse pans, right mouse orbits, Escape clears. Text uses the built-in Acadrust font unless you supply an SHX or SHP.</span>
     </header>
-    <aside id="layers"><h2>图层</h2><div id="layer-list">加载图纸后显示图层</div></aside>
+    <aside id="layers"><h2>图层</h2><div id="layer-list">加载图纸后显示图层</div><section id="font-status"><h3>文字样式 / 字体</h3><div id="font-list">加载图纸后检查字体</div></section></aside>
     <aside id="properties"><h2>实体属性</h2><div id="property-list">选择实体后显示属性</div></aside>
     <canvas id="canvas" width="1600" height="1000"></canvas>
     <div id="viewcube" title="ViewCube. Drag to orbit. Click a face, edge, or corner.">
@@ -79,7 +84,6 @@
       const {
         default: init,
         create_viewer_from_file,
-        create_viewer_from_file_with_font,
         ViewCube,
       } = await import(
         new URL(`./pkg/acadrust_wasm_viewer.js?v=${pkgVersion}`, import.meta.url)
@@ -95,6 +99,7 @@
       const rotateRight = document.querySelector("#rotate-right");
       const status = document.querySelector("#status");
       const layerList = document.querySelector("#layer-list");
+      const fontList = document.querySelector("#font-list");
       const propertyList = document.querySelector("#property-list");
       const navCanvas = document.querySelector("#viewcube canvas");
       let drawing = null;
@@ -106,6 +111,63 @@
       let drag = null;
 
       const setStatus = (message) => { status.textContent = message; };
+
+      const refreshFonts = () => {
+        if (!viewer) {
+          fontList.textContent = "加载图纸后检查字体";
+          return;
+        }
+        const styles = viewer.text_style_info();
+        const missing = new Set(viewer.missing_fonts().map((name) => name.toLowerCase()));
+        const fragment = document.createDocumentFragment();
+        for (let i = 0; i + 4 < styles.length; i += 5) {
+          const [styleName, primary, big, trueType, shape] = styles.slice(i, i + 5);
+          const row = document.createElement("div");
+          row.className = "font-row";
+          const title = document.createElement("strong");
+          title.textContent = styleName;
+          const details = document.createElement("small");
+          details.textContent = [
+            primary ? `主字体：${primary}` : "",
+            big ? `大字体：${big}` : "",
+            trueType ? `TrueType：${trueType}` : "",
+            shape === "true" ? "SHAPE 样式" : "",
+          ].filter(Boolean).join(" · ") || "未指定外部字体";
+          row.append(title, details);
+          const wanted = [primary, big, trueType].filter(Boolean);
+          const unresolved = wanted.filter((name) => {
+            const base = name.split(/[\\/]/).pop().toLowerCase();
+            return missing.has(base);
+          });
+          if (unresolved.length) {
+            const warning = document.createElement("small");
+            warning.className = "font-missing";
+            warning.textContent = `缺失：${unresolved.join(", ")}（文字可能使用笔画字体回退）`;
+            row.append(warning);
+          }
+          fragment.append(row);
+        }
+        if (!styles.length) {
+          const empty = document.createElement("div");
+          empty.className = "font-row";
+          empty.textContent = "图纸未定义文字样式";
+          fragment.append(empty);
+        }
+        const listed = new Set();
+        for (let i = 1; i < styles.length; i += 5) {
+          for (const value of [styles[i], styles[i + 1], styles[i + 2]]) {
+            if (value) listed.add(value.split(/[\\/]/).pop().toLowerCase());
+          }
+        }
+        const missingOnly = [...missing].filter((name) => !listed.has(name));
+        if (missingOnly.length) {
+          const note = document.createElement("div");
+          note.className = "font-row font-missing";
+          note.textContent = `渲染时未找到：${missingOnly.join(", ")}`;
+          fragment.append(note);
+        }
+        fontList.replaceChildren(fragment);
+      };
 
       const refreshProperties = (handle = null) => {
         if (!viewer || !handle) {

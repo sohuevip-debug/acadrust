@@ -230,9 +230,11 @@
           return;
         }
         const names = viewer.layer_names();
-        const off = viewer.layer_off();
-        const frozen = viewer.layer_frozen();
-        const locked = viewer.layer_locked();
+        // wasm-bindgen exposes Rust Vec<u8> as Uint8Array; normalize flags
+        // to booleans so a zero byte is never treated as truthy in JavaScript.
+        const off = Array.from(viewer.layer_off(), value => value !== 0);
+        const frozen = Array.from(viewer.layer_frozen(), value => value !== 0);
+        const locked = Array.from(viewer.layer_locked(), value => value !== 0);
         const fragment = document.createDocumentFragment();
         const query = layerSearch.value.trim().toLocaleLowerCase();
         let shown = 0;

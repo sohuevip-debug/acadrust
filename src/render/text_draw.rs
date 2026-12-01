@@ -174,7 +174,11 @@ fn place_label_with_glyph(
     };
     if label.horizontal == 4 {
         shift_x = -cursor * 0.5;
-        shift_y = -above * 0.5;
+        shift_y = if label.vertical_text {
+            vertical_cursor * 0.5
+        } else {
+            -above * 0.5
+        };
     }
     if label.backward {
         shift_x = -shift_x;

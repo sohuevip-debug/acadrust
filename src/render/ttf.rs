@@ -69,7 +69,13 @@ pub(crate) struct TtfFont {
 
 impl TtfFont {
     pub(crate) fn load_bytes(bytes: &[u8]) -> Option<Self> {
-        let face = ttf_parser::Face::parse(bytes, 0).ok()?;
+        let sfnt = match bytes.get(..4) {
+            Some(b"wOFF") => wuff::decompress_woff1(bytes).ok()?,
+            Some(b"wOF2") => wuff::decompress_woff2(bytes).ok()?,
+            _ => bytes.to_vec(),
+        };
+        let bytes: Arc<[u8]> = Arc::from(sfnt);
+        let face = ttf_parser::Face::parse(&bytes, 0).ok()?;
         let cap_height = face
             .glyph_index('A')
             .and_then(|id| face.glyph_bounding_box(id))
@@ -77,7 +83,7 @@ impl TtfFont {
             .filter(|height| *height > 0.0)
             .unwrap_or_else(|| f64::from(face.ascender()).max(1.0));
         Some(Self {
-            bytes: Arc::from(bytes),
+            bytes,
             above: cap_height.max(1.0),
             cache: RefCell::new(GlyphCache::new()),
         })

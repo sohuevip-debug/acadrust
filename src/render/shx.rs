@@ -745,6 +745,14 @@ mod tests {
         assert_eq!(strokes.len(), 1);
         assert_eq!(strokes[0].first().copied(), Some(Vector2::new(0.0, 0.0)));
         assert_eq!(strokes[0].last().copied(), Some(Vector2::new(3.0, 4.0)));
+
+        let (vertical_strokes, _) = font.glyph_with_orientation(0x4e2d, true);
+        assert_eq!(vertical_strokes.len(), 1);
+        assert_eq!(
+            vertical_strokes[0].last().copied(),
+            Some(Vector2::new(13.0, 24.0)),
+            "vertical text processes the command gated by 0x0E",
+        );
     }
 
     #[test]

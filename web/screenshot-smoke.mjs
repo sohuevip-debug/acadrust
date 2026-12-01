@@ -28,6 +28,21 @@ page.on("console", message => {
 
 try {
   await page.goto(process.env.VIEWER_URL || "http://127.0.0.1:8000/", { waitUntil: "networkidle" });
+  const gpuEnvironment = await page.evaluate(async () => {
+    const canvas = document.querySelector("#canvas");
+    const rect = canvas.getBoundingClientRect();
+    let adapter = null;
+    let adapterError = null;
+    try {
+      const gpuAdapter = await navigator.gpu?.requestAdapter();
+      if (gpuAdapter) {
+        const info = await gpuAdapter.requestAdapterInfo();
+        adapter = { vendor: info.vendor, architecture: info.architecture, device: info.device, description: info.description, features: [...gpuAdapter.features] };
+      } else adapterError = "requestAdapter returned null";
+    } catch (error) { adapterError = String(error); }
+    return { webgpu: !!navigator.gpu, adapter, adapterError, canvas: { width: canvas.width, height: canvas.height, cssWidth: rect.width, cssHeight: rect.height, dpr: devicePixelRatio } };
+  });
+  console.log("WEBGPU ENV " + JSON.stringify(gpuEnvironment));
   for (const drawing of drawings) {
     const name = path.basename(drawing);
     await page.locator("#file").setInputFiles(drawing);
@@ -37,7 +52,7 @@ try {
     }, null, { timeout: 180000 });
     const status = await page.locator("#status").textContent();
     if (!status.includes("已打开")) throw new Error(`${name}: ${status}`);
-    const stats = await page.evaluate(() => window.viewerDiagnostics?.() ?? null);
+    const stats = await page.evaluate(() => ({ ...(window.viewerDiagnostics?.() ?? {}), canvas: (() => { const c=document.querySelector("#canvas"),r=c.getBoundingClientRect(); return {width:c.width,height:c.height,cssWidth:r.width,cssHeight:r.height,dpr:devicePixelRatio}; })() }));
     console.log(`SCENE ${name}: ${JSON.stringify(stats)}`);
     const scenePrimitives = stats ? stats.strokes + stats.fills + stats.glyphs + stats.pictures : 0;
     const gpuPrimitives = stats ? stats.gpuStrokes + stats.gpuFills + stats.gpuSurfaces : 0;
@@ -72,7 +87,7 @@ try {
     await page.screenshot({ path: `artifacts/${stem}-zoom.png`, fullPage: true });
     console.log(`PASS ${name}: ${status}`);
   }
-  if (pageErrors.length) throw new Error(`Browser errors:\n${pageErrors.join("\n")}`);
+  if (pageErrors.length) { console.error("BROWSER ERRORS " + JSON.stringify(pageErrors)); throw new Error(`Browser errors:\n${pageErrors.join("\n")}`); }
 } finally {
   await browser.close();
 }

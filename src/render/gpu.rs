@@ -1126,6 +1126,380 @@ async fn map_readback_wasm(slice: wgpu::BufferSlice<'_>) -> Result<(), RenderErr
         .map_err(|error| RenderError::Device(error.to_string()))
 }
 
+fn fill_layout() -> wgpu::VertexBufferLayout<'static> {
+    wgpu::VertexBufferLayout {
+        array_stride: FILL_STRIDE,
+        step_mode: wgpu::VertexStepMode::Vertex,
+        attributes: &[
+            wgpu::VertexAttribute {
+                format: wgpu::VertexFormat::Float32x4,
+                offset: 0,
+                shader_location: 0,
+            },
+            wgpu::VertexAttribute {
+                format: wgpu::VertexFormat::Float32x4,
+                offset: 16,
+                shader_location: 1,
+            },
+            wgpu::VertexAttribute {
+                format: wgpu::VertexFormat::Float32x4,
+                offset: 32,
+                shader_location: 2,
+            },
+        ],
+    }
+}
+
+fn instance_layout() -> wgpu::VertexBufferLayout<'static> {
+    wgpu::VertexBufferLayout {
+        array_stride: INSTANCE_STRIDE,
+        step_mode: wgpu::VertexStepMode::Instance,
+        attributes: &[
+            wgpu::VertexAttribute {
+                format: wgpu::VertexFormat::Float32x4,
+                offset: 0,
+                shader_location: 0,
+            },
+            wgpu::VertexAttribute {
+                format: wgpu::VertexFormat::Float32x4,
+                offset: 16,
+                shader_location: 1,
+            },
+            wgpu::VertexAttribute {
+                format: wgpu::VertexFormat::Float32x4,
+                offset: 32,
+                shader_location: 2,
+            },
+            wgpu::VertexAttribute {
+                format: wgpu::VertexFormat::Float32x4,
+                offset: 48,
+                shader_location: 3,
+            },
+            wgpu::VertexAttribute {
+                format: wgpu::VertexFormat::Float32x4,
+                offset: 64,
+                shader_location: 4,
+            },
+            wgpu::VertexAttribute {
+                format: wgpu::VertexFormat::Float32x4,
+                offset: 80,
+                shader_location: 5,
+            },
+        ],
+    }
+}
+
+fn push_segment(
+    bytes: &mut Vec<u8>,
+    start: Vector3,
+    end: Vector3,
+    color: [f32; 4],
+    half_mm: f32,
+    cosmetic: f32,
+) {
+    push_f32(bytes, start.x as f32);
+    push_f32(bytes, start.y as f32);
+    push_f32(bytes, start.z as f32);
+    push_f32(bytes, 1.0);
+    push_f32(bytes, end.x as f32);
+    push_f32(bytes, end.y as f32);
+    push_f32(bytes, end.z as f32);
+    push_f32(bytes, 1.0);
+    for channel in color {
+        push_f32(bytes, channel);
+    }
+    push_f32(bytes, half_mm);
+    push_f32(bytes, cosmetic);
+    push_f32(bytes, 0.0);
+    push_f32(bytes, 0.0);
+    bytes.resize(bytes.len() + 32, 0);
+}
+
+fn push_curve(
+    bytes: &mut Vec<u8>,
+    curve: &super::scene::Curve,
+    color: [f32; 4],
+    half_mm: f32,
+    mode: f32,
+) {
+    match curve {
+        super::scene::Curve::Line { start, end } => {
+            push_segment(bytes, *start, *end, color, half_mm, mode);
+        }
+        super::scene::Curve::Elliptic {
+            center,
+            u,
+            v,
+            start,
+            sweep,
+        } => {
+            push_vec3(bytes, *center, 1.0);
+            push_vec3(bytes, *u, 0.0);
+            for channel in color {
+                push_f32(bytes, channel);
+            }
+            push_f32(bytes, half_mm);
+            push_f32(bytes, mode);
+            push_f32(bytes, 1.0);
+            push_f32(bytes, 0.0);
+            push_vec3(bytes, *v, 0.0);
+            push_f32(bytes, *start as f32);
+            push_f32(bytes, *sweep as f32);
+            push_f32(bytes, 0.0);
+            push_f32(bytes, 0.0);
+        }
+        super::scene::Curve::Cubic {
+            p0,
+            p1,
+            p2,
+            p3,
+            weights,
+        } => {
+            push_vec3(bytes, *p0, weights[0] as f32);
+            push_vec3(bytes, *p1, weights[1] as f32);
+            for channel in color {
+                push_f32(bytes, channel);
+            }
+            push_f32(bytes, half_mm);
+            push_f32(bytes, mode);
+            push_f32(bytes, 2.0);
+            push_f32(bytes, 0.0);
+            push_vec3(bytes, *p2, weights[2] as f32);
+            push_vec3(bytes, *p3, weights[3] as f32);
+        }
+    }
+}
+
+fn push_vec3(bytes: &mut Vec<u8>, point: Vector3, w: f32) {
+    push_f32(bytes, point.x as f32);
+    push_f32(bytes, point.y as f32);
+    push_f32(bytes, point.z as f32);
+    push_f32(bytes, w);
+}
+
+fn push_f32(bytes: &mut Vec<u8>, value: f32) {
+    bytes.extend_from_slice(&value.to_le_bytes());
+}
+
+/// Invert a column-major 4x4 matrix. The surface pass needs the ray through a
+/// pixel, which is the inverse of the projection the strokes use.
+fn invert4(m: &[f32; 16]) -> [f32; 16] {
+    let mut a = [[0f64; 8]; 4];
+    for row in 0..4 {
+        for column in 0..4 {
+            a[row][column] = m[column * 4 + row] as f64;
+        }
+        a[row][4 + row] = 1.0;
+    }
+    for column in 0..4 {
+        let mut pivot = column;
+        for row in column + 1..4 {
+            if a[row][column].abs() > a[pivot][column].abs() {
+                pivot = row;
+            }
+        }
+        if a[pivot][column].abs() < 1e-12 {
+            let mut identity = [0f32; 16];
+            identity[0] = 1.0;
+            identity[5] = 1.0;
+            identity[10] = 1.0;
+            identity[15] = 1.0;
+            return identity;
+        }
+        a.swap(column, pivot);
+        let divisor = a[column][column];
+        for entry in 0..8 {
+            a[column][entry] /= divisor;
+        }
+        for row in 0..4 {
+            if row == column {
+                continue;
+            }
+            let factor = a[row][column];
+            if factor != 0.0 {
+                for entry in 0..8 {
+                    a[row][entry] -= factor * a[column][entry];
+                }
+            }
+        }
+    }
+    let mut out = [0f32; 16];
+    for row in 0..4 {
+        for column in 0..4 {
+            out[column * 4 + row] = a[row][4 + column] as f32;
+        }
+    }
+    out
+}
+
+fn camera_bytes(
+    view: &View,
+    width: u32,
+    height: u32,
+    px_per_mm: f32,
+    z_scale: f32,
+    z_bias: f32,
+    bounds: Option<(Vector3, Vector3)>,
+) -> [u8; CAMERA_SIZE as usize] {
+    let matrix = camera_matrix(view, width, height, z_scale, z_bias, bounds);
+    let inverse = invert4(&matrix);
+    let mut values = [0f32; 38];
+    values[..16].copy_from_slice(&matrix);
+    values[16..32].copy_from_slice(&inverse);
+    values[32] = width as f32;
+    values[33] = height as f32;
+    values[34] = px_per_mm;
+    values[35] = 0.0;
+    values[36] = z_scale;
+    values[37] = z_bias;
+    let mut bytes = [0u8; CAMERA_SIZE as usize];
+    for (index, value) in values.iter().enumerate() {
+        let offset = index * 4;
+        bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    bytes
+}
+
+fn camera_matrix(
+    view: &View,
+    width: u32,
+    height: u32,
+    z_scale: f32,
+    z_bias: f32,
+    bounds: Option<(Vector3, Vector3)>,
+) -> [f32; 16] {
+    let (right, up, normal) = view.basis();
+    let aspect = width as f64 / height.max(1) as f64;
+    let world_h = view.height.max(1e-9);
+    let world_w = world_h * aspect;
+    let sx = 2.0 / world_w;
+    let sy = 2.0 / world_h;
+    let (depth_scale, depth_bias) =
+        depth_coefficients(normal, view.target, z_scale, z_bias, bounds);
+    let target = view.target;
+    [
+        (sx * right.x) as f32,
+        (sy * up.x) as f32,
+        (depth_scale * normal.x) as f32,
+        0.0,
+        (sx * right.y) as f32,
+        (sy * up.y) as f32,
+        (depth_scale * normal.y) as f32,
+        0.0,
+        (sx * right.z) as f32,
+        (sy * up.z) as f32,
+        (depth_scale * normal.z) as f32,
+        0.0,
+        (-sx * right.dot(&target)) as f32,
+        (-sy * up.dot(&target)) as f32,
+        (-depth_scale * normal.dot(&target) + depth_bias) as f32,
+        1.0,
+    ]
+}
+
+/// Depth written into the projection. The plan view keeps the historical
+/// world-Z mapping so an existing top view sorts the same pixels. Any other
+/// direction maps closeness along the camera axis into 0 at the near side.
+fn depth_coefficients(
+    normal: Vector3,
+    target: Vector3,
+    z_scale: f32,
+    z_bias: f32,
+    bounds: Option<(Vector3, Vector3)>,
+) -> (f64, f64) {
+    let plan = normal.z > 1.0 - 1e-5 && normal.x.abs() < 1e-5 && normal.y.abs() < 1e-5;
+    if plan {
+        let scale = z_scale as f64;
+        return (scale, scale * target.z + z_bias as f64);
+    }
+    let Some((min, max)) = bounds else {
+        return (-1.0, 0.5);
+    };
+    let mut min_d = f64::INFINITY;
+    let mut max_d = f64::NEG_INFINITY;
+    for x in [min.x, max.x] {
+        for y in [min.y, max.y] {
+            for z in [min.z, max.z] {
+                let point = Vector3::new(x, y, z) - target;
+                let depth = normal.dot(&point);
+                min_d = min_d.min(depth);
+                max_d = max_d.max(depth);
+            }
+        }
+    }
+    if !min_d.is_finite() || !max_d.is_finite() {
+        return (-1.0, 0.5);
+    }
+    let span = (max_d - min_d).max(1e-4);
+    let pad = span * 0.02;
+    let min_d = min_d - pad;
+    let max_d = max_d + pad;
+    let span = (max_d - min_d).max(1e-4);
+    (-1.0 / span, max_d / span)
+}
+
+fn depth_map(scene: &Scene) -> (f32, f32, Option<(Vector3, Vector3)>) {
+    let mut min = Vector3::new(f64::INFINITY, f64::INFINITY, f64::INFINITY);
+    let mut max = Vector3::new(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+    let mut min_z = f32::INFINITY;
+    let mut max_z = f32::NEG_INFINITY;
+    let mut any = false;
+    let mut include = |point: Vector3| {
+        if !point.x.is_finite() || !point.y.is_finite() || !point.z.is_finite() {
+            return;
+        }
+        any = true;
+        min.x = min.x.min(point.x);
+        min.y = min.y.min(point.y);
+        min.z = min.z.min(point.z);
+        max.x = max.x.max(point.x);
+        max.y = max.y.max(point.y);
+        max.z = max.z.max(point.z);
+        let z = point.z as f32;
+        if z.is_finite() {
+            min_z = min_z.min(z);
+            max_z = max_z.max(z);
+        }
+    };
+    for stroke in &scene.strokes {
+        for point in &stroke.points {
+            include(*point);
+        }
+    }
+    for fill in &scene.fills {
+        for point in &fill.triangles {
+            include(*point);
+        }
+    }
+    for glyph in &scene.glyphs {
+        include(glyph.anchor);
+    }
+    for picture in &scene.pictures {
+        for point in &picture.triangles {
+            include(*point);
+        }
+    }
+    let bounds = any.then_some((min, max));
+    if !min_z.is_finite() || !max_z.is_finite() || max_z - min_z < 1e-4 {
+        min_z = -0.5;
+        max_z = 0.5;
+    }
+    let pad = (max_z - min_z) * 0.02;
+    min_z -= pad;
+    max_z += pad;
+    let span = (max_z - min_z).max(1e-4);
+    // Larger world Z is closer to a plan camera, so it gets the smaller depth.
+    (-1.0 / span, max_z / span, bounds)
+}
+
+struct PreparedPicture {
+    _texture: wgpu::Texture,
+    _view: wgpu::TextureView,
+    bind: wgpu::BindGroup,
+    vertices: wgpu::Buffer,
+    count: u32,
+}
+
 fn picture_layout() -> wgpu::VertexBufferLayout<'static> {
     wgpu::VertexBufferLayout {
         array_stride: 24,

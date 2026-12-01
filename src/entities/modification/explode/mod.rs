@@ -846,7 +846,7 @@ mod table_render_tests {
         let mut style = CellStyle::new();
         style.fill_enabled = true;
         style.property_flags |= CellStylePropertyFlags::BACKGROUND_COLOR;
-        style.background_color = crate::types::Color::RED;
+        style.background_color = crate::types::Color::from_rgb(255, 0, 0);
         table.rows[0].cells[0].style = Some(style);
 
         let parts = explode_table(&table);
@@ -856,7 +856,7 @@ mod table_render_tests {
         }).collect::<Vec<_>>();
         assert_eq!(backgrounds.len(), 1);
         assert!(backgrounds[0].is_solid);
-        assert_eq!(backgrounds[0].common.color, crate::types::Color::RED);
+        assert_eq!(backgrounds[0].common.color, crate::types::Color::from_rgb(255, 0, 0));
         assert_eq!(backgrounds[0].paths.len(), 1);
     }
 

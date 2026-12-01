@@ -356,6 +356,25 @@ impl Viewer {
         ]).collect()
     }
 
+    /// Register a font resource fetched automatically by the web viewer.
+    pub fn add_font_resource(&mut self, name: String, bytes: Vec<u8>) {
+        self.options.font_files.retain(|(existing, _)| !existing.eq_ignore_ascii_case(&name));
+        self.options.font_files.push((name, bytes));
+    }
+
+    /// Recompile once after all automatic font resources have been registered.
+    pub fn apply_font_resources(&mut self) -> Result<(), JsValue> {
+        self.scene = compile(&self.document, &self.options);
+        self.renderer.prepare(
+            &self.device,
+            &self.queue,
+            &self.scene,
+            &self.view,
+            (self.config.width, self.config.height),
+        );
+        self.render()
+    }
+
     /// Basic properties for a selected entity, as alternating label/value strings.
     /// Block contents are reported through the selectable outer INSERT handle.
     pub fn entity_info(&self, handle_text: String) -> Result<Vec<String>, JsValue> {

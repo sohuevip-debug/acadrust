@@ -1,8 +1,8 @@
 /**
- * Browser-side CAD font catalog loader.
+ * Browser-side SHX catalog loader.
  *
  * The renderer remains Rust/WASM: this module only resolves CAD style names
- * through cad-data's fonts.json, downloads SHX and TrueType resources, and registers their
+ * through cad-data's fonts.json, downloads SHX resources, and registers their
  * bytes before the Rust scene is compiled.
  *
  * The loader follows the useful FontLoader/FontManager split from
@@ -11,7 +11,7 @@
  */
 
 const DEFAULT_SHX_FONTS = ["simplex.shx", "gbcbig.shx", "hztxt.shx", "hztxt2.shx"];
-const FONT_EXTENSIONS = /\.(shx|shp|ttf|ttc|otf|woff|woff2)$/i;
+const FONT_EXTENSIONS = /\.(shx|shp|ttf|ttc|otf)$/i;
 
 function basename(value) {
   return String(value || "")
@@ -69,13 +69,7 @@ export class CadFontLoader {
           if (!Array.isArray(items)) throw new Error("font index must be an array");
           const byName = new Map();
           for (const item of items) {
-            if (!item || typeof item.file !== "string") continue;
-            const extension = item.file.toLowerCase().split(".").pop();
-            const supportedType = ["shx", "mesh", "ttf", "truetype"].includes(
-              String(item.type || "").toLowerCase()
-            );
-            const supportedExtension = ["shx", "shp", "ttf", "ttc", "otf", "woff", "woff2"].includes(extension);
-            if (!supportedType && !supportedExtension) continue;
+            if (!item || typeof item.file !== "string" || item.type !== "shx") continue;
             for (const alias of [item.file, ...(Array.isArray(item.name) ? item.name : [])]) {
               const key = fontKey(alias);
               if (key && !byName.has(key)) byName.set(key, item);
@@ -137,9 +131,8 @@ export class CadFontLoader {
       }
       const key = basename(entry.file);
       if (!files.has(key)) files.set(key, { entry, aliases: new Set() });
-      // Only register aliases requested by this drawing. The catalog may
-      // contain ambiguous aliases shared by multiple font files.
       files.get(key).aliases.add(name);
+      for (const alias of entry.name || []) files.get(key).aliases.add(alias);
     }
 
     const results = await Promise.all([...files.values()].map(async (item) => {
@@ -148,7 +141,7 @@ export class CadFontLoader {
       try {
         return { ...item, bytes: await this.loadFile(item.entry) };
       } catch (error) {
-        console.warn(`Unable to load CAD font ${item.entry.file}`, error);
+        console.warn(`Unable to load SHX font ${item.entry.file}`, error);
         return { ...item, error };
       }
     }));
@@ -163,12 +156,11 @@ export class CadFontLoader {
         continue;
       }
       const encoding = result.entry.encoding || "";
-      // Store the binary once; aliases are names only and resolve in Rust.
       viewer.add_font_resource(result.entry.file, result.bytes, encoding);
       for (const alias of result.aliases) {
-        // Register every alias: JS lookup keys ignore spaces/underscores, but
-        // Rust resolves aliases by exact case-insensitive filename/stem.
-        viewer.add_font_alias(alias, result.entry.file);
+        if (fontKey(alias) !== fontKey(result.entry.file)) {
+          viewer.add_font_resource(alias, result.bytes, encoding);
+        }
       }
       registered.add(fileKey);
       loaded++;

@@ -1983,7 +1983,7 @@ impl Compiler<'_> {
         // use the standard GBK Big Font from cad-data rather than simplex.
         let configured_big = !style.big_font_file.is_empty();
         let mut configured_big_loaded = configured_big && big_shape.is_some();
-        if big_shape.is_none() && (configured_big || primary_shape.is_some()) {
+        if big_shape.is_none() && !is_ttf_name(primary_name) {
             // The drawing's named Big Font may be absent from the catalog.
             // In that case, try the standard GBK Big Font before giving up.
             big_shape = self.font_data("gbcbig.shx")

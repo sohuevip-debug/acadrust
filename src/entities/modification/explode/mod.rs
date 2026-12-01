@@ -347,58 +347,122 @@ fn explode_table(table: &Table) -> Vec<EntityType> {
         }))
         .collect();
     let point = |u: f64, v: f64| origin + horizontal * u + vertical * v;
+    let merged = table.canonical_merged_ranges();
     let mut result = Vec::new();
-    for u in &x {
-        result.push(line_entity(
-            point(*u, 0.0),
-            point(*u, *y.last().unwrap()),
-            0.0,
-            normal,
-            &table.common,
-        ));
-    }
-    let title_row = table
-        .rows
-        .first()
-        .is_some_and(|row| row.cells.iter().any(|cell| !cell.text_value().is_empty()));
-    for (row_boundary, v) in y.iter().enumerate() {
-        if title_row && row_boundary == 1 {
-            for column in 0..x.len() - 1 {
+
+    // Draw grid edges as individual cell segments. A merged range suppresses
+    // only the internal edges it actually covers; the former title-row
+    // heuristic incorrectly treated any non-empty first row as a merged row.
+    for boundary in 0..x.len() {
+        for row in 0..table.rows.len() {
+            let inside_merge = boundary > 0
+                && boundary < table.columns.len()
+                && merged.iter().any(|range| {
+                    row >= range.top_row
+                        && row <= range.bottom_row
+                        && range.left_col < boundary
+                        && range.right_col >= boundary
+                });
+            if !inside_merge {
                 result.push(line_entity(
-                    point(x[column], *v),
-                    point(x[column + 1], *v),
+                    point(x[boundary], y[row]),
+                    point(x[boundary], y[row + 1]),
                     0.0,
                     normal,
                     &table.common,
                 ));
             }
-        } else {
-            result.push(line_entity(
-                point(0.0, *v),
-                point(*x.last().unwrap(), *v),
-                0.0,
-                normal,
-                &table.common,
-            ));
         }
     }
+    for boundary in 0..y.len() {
+        for column in 0..table.columns.len() {
+            let inside_merge = boundary > 0
+                && boundary < table.rows.len()
+                && merged.iter().any(|range| {
+                    column >= range.left_col
+                        && column <= range.right_col
+                        && range.top_row < boundary
+                        && range.bottom_row >= boundary
+                });
+            if !inside_merge {
+                result.push(line_entity(
+                    point(x[column], y[boundary]),
+                    point(x[column + 1], y[boundary]),
+                    0.0,
+                    normal,
+                    &table.common,
+                ));
+            }
+        }
+    }
+
     for (row_index, row) in table.rows.iter().enumerate() {
         for (column_index, cell) in row.cells.iter().enumerate().take(table.columns.len()) {
-            let value = cell.text_value();
+            let range = merged.iter().find(|range| range.contains(row_index, column_index));
+            if range.is_some_and(|range| {
+                range.top_row != row_index || range.left_col != column_index
+            }) {
+                continue;
+            }
+            let row_end = range
+                .map(|range| range.bottom_row.min(table.rows.len() - 1))
+                .unwrap_or(row_index);
+            let column_end = range
+                .map(|range| range.right_col.min(table.columns.len() - 1))
+                .unwrap_or(column_index);
+            let value = cell
+                .contents
+                .iter()
+                .filter(|content| {
+                    matches!(
+                        content.content_type,
+                        TableCellContentType::Value | TableCellContentType::Field
+                    )
+                })
+                .map(|content| content.value.display())
+                .filter(|value| !value.is_empty())
+                .collect::<Vec<_>>()
+                .join(r"\P");
             if value.is_empty() {
                 continue;
             }
+            let content = cell.contents.iter().find(|content| {
+                matches!(
+                    content.content_type,
+                    TableCellContentType::Value | TableCellContentType::Field
+                )
+            });
             let mut text = MText::with_value(
                 value,
                 point(
-                    (x[column_index] + x[column_index + 1]) * 0.5,
-                    (y[row_index] + y[row_index + 1]) * 0.5,
+                    (x[column_index] + x[column_end + 1]) * 0.5,
+                    (y[row_index] + y[row_end + 1]) * 0.5,
                 ),
             )
-            .with_height(2.5)
-            .with_width((x[column_index + 1] - x[column_index]).max(0.0));
+            .with_height(
+                content
+                    .map(|content| content.text_height)
+                    .filter(|height| height.is_finite() && *height > 0.0)
+                    .unwrap_or(2.5),
+            )
+            .with_width((x[column_end + 1] - x[column_index]).max(0.0));
             text.common = inherit_common(&table.common);
             text.normal = normal;
+            text.rotation = content
+                .map(|content| content.rotation)
+                .filter(|rotation| rotation.is_finite())
+                .unwrap_or(cell.rotation);
+            text.style = content
+                .map(|content| content.text_style_name.as_str())
+                .filter(|name| !name.is_empty())
+                .or_else(|| {
+                    cell.style
+                        .as_ref()
+                        .map(|style| style.text_style_name.as_str())
+                        .filter(|name| !name.is_empty())
+                })
+                .unwrap_or("")
+                .to_string();
             text.attachment_point = AttachmentPoint::MiddleCenter;
             result.push(EntityType::MText(Box::new(text)));
         }

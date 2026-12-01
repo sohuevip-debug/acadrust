@@ -22,6 +22,10 @@
       .side-panel.open { display: block; }
       #layers { left: 16px; }
       #properties { right: 16px; }
+      #assembly { left: 16px; }
+      #toggle-assembly[hidden] { display: none; }
+      .assembly-node { display: block; width: 100%; padding: 7px 6px; border: 0; border-bottom: 1px solid #edf0f2; background: transparent; text-align: left; color: #465965; font-size: 12px; }
+      .assembly-node:hover { background: #edf3f6; color: #28749a; }
       .side-panel h2 { margin: 0 0 12px; font-size: 14px; font-weight: 650; }
       .layer-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; padding: 7px 2px; border-bottom: 1px solid #edf0f2; }
       .layer-name { overflow-wrap: anywhere; }
@@ -50,6 +54,7 @@
     <canvas id="canvas" width="1600" height="1000"></canvas>
     <canvas id="measure-overlay" width="1600" height="1000" aria-hidden="true"></canvas>
     <aside id="layers" class="side-panel"><h2>图层</h2><div id="layer-list">加载图纸后显示图层</div></aside>
+    <aside id="assembly" class="side-panel"><h2>三维装配结构</h2><div id="assembly-list">切换到三维视图查看装配层级</div></aside>
     <aside id="properties" class="side-panel"><h2>实体属性</h2><div id="property-list">选择实体后显示属性</div></aside>
     <div id="viewcube" title="拖动旋转视角，点击切换方向">
       <canvas width="360" height="428"></canvas>
@@ -70,6 +75,7 @@
       <button class="tool-button" id="open-drawing" type="button" title="打开 DWG / DXF"><span class="tool-icon">▱</span><span>打开</span></button>
       <button class="tool-button" id="mode-2d" type="button" title="切换到俯视二维视图"><span class="tool-icon">▦</span><span>二维</span></button>
       <button class="tool-button" id="mode-3d" type="button" title="切换到等轴测三维视图"><span class="tool-icon">◇</span><span>三维</span></button>
+      <button class="tool-button" id="toggle-assembly" type="button" title="三维装配结构" hidden><span class="tool-icon">▤</span><span>结构</span></button>
       <button class="tool-button" id="measure" type="button" disabled title="依次点击两个点测量距离"><span class="tool-icon">⌁</span><span>距离</span></button>
       <button class="tool-button" id="measure-area" type="button" disabled title="依次点击多边形顶点，按 Enter 完成面积测量"><span class="tool-icon">▱</span><span>面积</span></button>
       <button class="tool-button" id="fit" type="button" disabled title="全图显示"><span class="tool-icon">⛶</span><span>全图</span></button>
@@ -111,6 +117,10 @@
       const mode3dButton = document.querySelector("#mode-3d");
       const layersPanel = document.querySelector("#layers");
       const propertiesPanel = document.querySelector("#properties");
+      const assemblyPanel = document.querySelector("#assembly");
+      const assemblyList = document.querySelector("#assembly-list");
+      const assemblyButton = document.querySelector("#toggle-assembly");
+      let is3dMode = false;
       const viewOptions = document.querySelector("#view-options");
       let drawing = null;
       let viewer = null;
@@ -191,7 +201,33 @@
         }
       };
 
- (handle = null) => {
+      const refreshAssembly = () => {
+        assemblyList.replaceChildren();
+        if (!viewer || !is3dMode) { assemblyList.textContent = "切换到三维视图查看装配层级"; return; }
+        const values = viewer.assembly_tree();
+        if (!values.length) { assemblyList.textContent = "当前模型没有可识别的嵌套装配结构"; return; }
+        for (let i = 0; i + 4 < values.length; i += 5) {
+          const [depth, name, handle, childCount, state] = values.slice(i, i + 5);
+          const item = document.createElement("button");
+          item.type = "button";
+          item.className = "assembly-node";
+          item.style.paddingLeft = (8 + Math.min(Number(depth), 12) * 14) + "px";
+          item.textContent = name + (state === "external" ? " · 外部参照" : state === "cycle" ? " · 循环引用" : " · " + handle);
+          if (Number(childCount) > 0) item.textContent += " · 子项 " + childCount;
+          item.addEventListener("click", () => {
+            try {
+              viewer.select_entity_by_handle(handle);
+              refreshProperties(handle);
+              assemblyPanel.classList.remove("open");
+              propertiesPanel.classList.add("open");
+              setStatus("已在三维模型中选中 " + name);
+            } catch (error) { setStatus("无法选择模型部件：" + error); }
+          });
+          assemblyList.append(item);
+        }
+      };
+
+      const refreshProperties = (handle = null) => {
         if (!viewer || !handle) {
           propertyList.textContent = "选择实体后显示属性";
           return;
@@ -400,6 +436,7 @@
           else nextViewer.set_layout(layout);
           viewer = nextViewer;
           refreshLayers();
+          refreshAssembly();
           refreshProperties();
           setControlsEnabled(true);
           drawGizmo();
@@ -582,6 +619,10 @@
           drawGizmo();
           mode2dButton.classList.add("active");
           mode3dButton.classList.remove("active");
+          is3dMode = false;
+          assemblyButton.hidden = true;
+          assemblyPanel.classList.remove("open");
+          refreshAssembly();
         }
       });
       mode3dButton.addEventListener("click", () => {
@@ -591,8 +632,12 @@
           drawGizmo();
           mode3dButton.classList.add("active");
           mode2dButton.classList.remove("active");
+          is3dMode = true;
+          assemblyButton.hidden = false;
+          refreshAssembly();
         }
       });
+      assemblyButton.addEventListener("click", () => { assemblyPanel.classList.toggle("open"); layersPanel.classList.remove("open"); propertiesPanel.classList.remove("open"); });
       document.querySelector("#toggle-layers").addEventListener("click", () => { layersPanel.classList.toggle("open"); propertiesPanel.classList.remove("open"); });
       document.querySelector("#toggle-properties").addEventListener("click", () => { propertiesPanel.classList.toggle("open"); layersPanel.classList.remove("open"); });
       document.querySelector("#toggle-view-options").addEventListener("click", () => viewOptions.classList.toggle("open"));

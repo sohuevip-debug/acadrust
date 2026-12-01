@@ -36,7 +36,6 @@ mod stroke_font;
 mod style;
 mod tess;
 mod text_draw;
-mod ttf_atlas;
 mod visual_style;
 
 pub use compile::{glyph_run_strokes, FALLBACK_KINDS};

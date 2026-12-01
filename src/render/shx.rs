@@ -596,7 +596,7 @@ mod tests {
         let mut data = b"AutoCAD-86 bigfont 1.0\r\n".to_vec();
         data.push(0x1a);
         let content_start = data.len();
-        data.extend_from_slice(&0_u16.to_le_bytes()); // item length
+        data.extend_from_slice(&8_u16.to_le_bytes()); // BigFont directory entry size
         data.extend_from_slice(&2_u16.to_le_bytes()); // #0 + one glyph
         data.extend_from_slice(&1_u16.to_le_bytes()); // one GBK lead-byte range
         data.extend_from_slice(&[0xa1, 0x00, 0xfe, 0x00]); // A1-FE

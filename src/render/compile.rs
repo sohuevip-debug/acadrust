@@ -1983,9 +1983,10 @@ impl Compiler<'_> {
         // use the standard GBK Big Font from cad-data rather than simplex.
         let configured_big = !style.big_font_file.is_empty();
         let mut configured_big_loaded = configured_big && big_shape.is_some();
-        if big_shape.is_none() && !is_ttf_name(primary_name) {
-            // The drawing's named Big Font may be absent from the catalog.
-            // In that case, try the standard GBK Big Font before giving up.
+        if big_shape.is_none() {
+            // Always keep the text path vector-based. Even styles that name a
+            // TrueType face use the standard SHX Big Font for CJK and simplex
+            // SHX for Western glyphs; no raster-font path is selected.
             big_shape = self.font_data("gbcbig.shx")
                 .and_then(super::shx::ShapeFont::load_bytes);
             if big_shape.is_none() {
@@ -1995,11 +1996,9 @@ impl Compiler<'_> {
             }
             configured_big_loaded = false;
         }
-        // Keep TrueType styles on their TrueType path. For SHX styles (or a
-        // style that only names a Big Font), combine Western and CJK faces.
-        if !is_ttf_name(primary_name)
-            && (primary_shape.is_some() || big_shape.is_some() || configured_big)
-        {
+        // SHX is the only text renderer. A TTF-only style deliberately falls
+        // back to simplex + GBK Big Font instead of rasterizing a TTF atlas.
+        if primary_shape.is_some() || big_shape.is_some() || configured_big || is_ttf_name(primary_name) {
             let western_fallback = self.font_data("simplex.shx")
                 .and_then(super::shx::ShapeFont::load_bytes)
                 .unwrap_or_else(super::stroke_font::font);
@@ -2018,29 +2017,6 @@ impl Compiler<'_> {
         }
         if let Some(font) = primary_shape {
             return Some(FaceFont::Shape(font));
-        }
-        let mut names = Vec::new();
-        if !style.true_type_font.is_empty() {
-            names.push(style.true_type_font.clone());
-        }
-        if !style.font_file.is_empty() {
-            names.push(style.font_file.clone());
-        }
-        for name in &names {
-            if let Some((file, _)) = self.memory_ttf(name) {
-                return Some(FaceFont::TrueType(TtfRef {
-                    name: file,
-                    path: std::path::PathBuf::new(),
-                }));
-            }
-            if let Some(path) = find_font_file(self.font_dirs, name, &["ttf", ""]) {
-                if is_ttf_name(&path.to_string_lossy()) || is_ttf_name(name) {
-                    return Some(FaceFont::TrueType(TtfRef {
-                        name: lower_file_name(&path.to_string_lossy()),
-                        path,
-                    }));
-                }
-            }
         }
         // Use the automatically fetched simplex SHX as the final fallback.
         if let Some(bytes) = self.font_data("simplex.shx") {

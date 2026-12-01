@@ -333,7 +333,7 @@ impl Viewer {
         tolerance: f64,
     ) -> Result<Option<String>, JsValue> {
         let handle = self.pick_handle(x, y, tolerance)?;
-        if self.renderer.set_selection(handle) {
+        if self.renderer.set_single_selection(handle) {
             self.refresh_selection()?;
         }
         Ok(handle.map(|handle| handle.to_string()))

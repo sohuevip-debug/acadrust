@@ -450,16 +450,14 @@ impl Viewer {
     async fn create_inner(
         canvas: HtmlCanvasElement,
         bytes: Vec<u8>,
-        font: Option<(String, Vec<u8>)>,
     ) -> Result<Viewer, JsValue> {
-        Self::create_inner_named(canvas, bytes, "drawing.dwg".to_string(), font).await
+        Self::create_inner_named(canvas, bytes, "drawing.dwg".to_string()).await
     }
 
     async fn create_inner_named(
         canvas: HtmlCanvasElement,
         bytes: Vec<u8>,
         file_name: String,
-        font: Option<(String, Vec<u8>)>,
     ) -> Result<Viewer, JsValue> {
         let extension = file_name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
         let document = match extension.as_str() {
@@ -473,13 +471,9 @@ impl Viewer {
                 .map_err(js_error)?,
             _ => return Err(js_error(format!("unsupported drawing format: .{extension}"))),
         };
-        let mut options = CompileOptions::default();
-        if let Some(font) = font {
-            options.font_files.push(font);
-        }
-        // A supplied SHX or SHP is used when its file name matches a text
-        // style. Any other missing SHX or TrueType file is drawn with the
-        // built-in Acadrust stroke font. Shape-file styles are not replaced.
+        let options = CompileOptions::default();
+        // SHX resources are resolved automatically by the browser viewer
+        // after reading the drawing's text-style table.
         let scene = compile(&document, &options);
         Self::from_parts(canvas, document, options, scene).await
     }
@@ -539,39 +533,15 @@ impl Viewer {
 /// Render a DWG byte buffer into `canvas` using the persistent viewer path.
 #[wasm_bindgen]
 pub async fn render_dwg(canvas: HtmlCanvasElement, bytes: Vec<u8>) -> Result<(), JsValue> {
-    let mut viewer = Viewer::create_inner(canvas, bytes, None).await?;
-    viewer.render()
-}
-
-/// Render a drawing with a caller-provided SHX/SHP font.
-#[wasm_bindgen]
-pub async fn render_dwg_with_font(
-    canvas: HtmlCanvasElement,
-    bytes: Vec<u8>,
-    font_name: String,
-    font_bytes: Vec<u8>,
-) -> Result<(), JsValue> {
-    let mut viewer = Viewer::create_inner(canvas, bytes, Some((font_name, font_bytes))).await?;
+    let mut viewer = Viewer::create_inner(canvas, bytes).await?;
     viewer.render()
 }
 
 /// Create a persistent viewer from a DWG byte buffer.
 #[wasm_bindgen]
 pub async fn create_viewer(canvas: HtmlCanvasElement, bytes: Vec<u8>) -> Result<Viewer, JsValue> {
-    Viewer::create_inner(canvas, bytes, None).await
+    Viewer::create_inner(canvas, bytes).await
 }
-
-/// Create a persistent viewer with a caller-provided SHX/SHP font.
-#[wasm_bindgen]
-pub async fn create_viewer_with_font(
-    canvas: HtmlCanvasElement,
-    bytes: Vec<u8>,
-    font_name: String,
-    font_bytes: Vec<u8>,
-) -> Result<Viewer, JsValue> {
-    Viewer::create_inner(canvas, bytes, Some((font_name, font_bytes))).await
-}
-
 
 /// Create a persistent viewer from a DWG or DXF byte buffer, selected by file name.
 #[wasm_bindgen]
@@ -580,17 +550,6 @@ pub async fn create_viewer_from_file(
     bytes: Vec<u8>,
     file_name: String,
 ) -> Result<Viewer, JsValue> {
-    Viewer::create_inner_named(canvas, bytes, file_name, None).await
+    Viewer::create_inner_named(canvas, bytes, file_name).await
 }
 
-/// Create a persistent viewer from a DWG or DXF byte buffer with a supplied SHX/SHP font.
-#[wasm_bindgen]
-pub async fn create_viewer_from_file_with_font(
-    canvas: HtmlCanvasElement,
-    bytes: Vec<u8>,
-    file_name: String,
-    font_name: String,
-    font_bytes: Vec<u8>,
-) -> Result<Viewer, JsValue> {
-    Viewer::create_inner_named(canvas, bytes, file_name, Some((font_name, font_bytes))).await
-}

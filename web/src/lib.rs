@@ -153,52 +153,6 @@ impl Viewer {
         self.render()
     }
 
-    /// Turntable orbit, in radians. Positive yaw moves the camera from +X
-    /// toward +Y. Positive pitch lowers a front camera toward the bottom view.
-    pub fn orbit(&mut self, yaw: f64, pitch: f64) -> Result<(), JsValue> {
-        if !yaw.is_finite() || !pitch.is_finite() {
-            return Err(js_error("orbit angles must be finite"));
-        }
-        self.view.orbit(yaw, pitch);
-        self.render()
-    }
-
-    /// Snap the camera onto a direction and clear the roll.
-    pub fn set_view_direction(&mut self, x: f64, y: f64, z: f64) -> Result<(), JsValue> {
-        self.set_oriented(x, y, z, 0.0)
-    }
-
-    /// Set the direction and roll without moving the target.
-    pub fn set_oriented(&mut self, x: f64, y: f64, z: f64, twist: f64) -> Result<(), JsValue> {
-        if !x.is_finite() || !y.is_finite() || !z.is_finite() || !twist.is_finite() {
-            return Err(js_error("view orientation must be finite"));
-        }
-        let direction = Vector3::new(x, y, z);
-        if direction.length_squared() <= 1e-18 {
-            return Err(js_error("view direction must be non-zero"));
-        }
-        self.view.direction = direction.normalize();
-        self.view.twist = twist;
-        self.render()
-    }
-
-    /// Direction, twist, screen-right, and screen-up. Ten finite numbers.
-    pub fn orientation(&self) -> Vec<f64> {
-        let (right, up, direction) = self.view.basis();
-        vec![
-            direction.x,
-            direction.y,
-            direction.z,
-            self.view.twist,
-            right.x,
-            right.y,
-            right.z,
-            up.x,
-            up.y,
-            up.z,
-        ]
-    }
-
     /// Layout tabs in the drawing, in tab order. Model space is always first.
     pub fn layout_names(&self) -> Vec<String> {
         let mut layouts: Vec<(i16, String)> = self

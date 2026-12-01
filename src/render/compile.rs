@@ -272,7 +272,8 @@ enum FaceFont {
     Shape(super::shx::ShapeFont),
     ShapeWithBig {
         primary: super::shx::ShapeFont,
-        big: super::shx::ShapeFont,
+        big: Option<super::shx::ShapeFont>,
+        fallback: super::shx::ShapeFont,
         encoding: &'static encoding_rs::Encoding,
     },
     TrueType(TtfRef),
@@ -1697,9 +1698,9 @@ impl Compiler<'_> {
             Some(FaceFont::Shape(font)) => Some(PreparedLabel::Strokes(
                 super::text_draw::place_label(font, label),
             )),
-            Some(FaceFont::ShapeWithBig { primary, big, encoding }) =>
+            Some(FaceFont::ShapeWithBig { primary, big, fallback, encoding }) =>
                 Some(PreparedLabel::Strokes(super::text_draw::place_label_with_big_font(
-                    primary, big, encoding, label,
+                    primary, big.as_ref(), fallback, encoding, label,
                 ))),
             Some(FaceFont::TrueType(font)) => Some(PreparedLabel::TrueType(font.clone())),
         };
@@ -1945,11 +1946,11 @@ impl Compiler<'_> {
                 }
             }
         }
-        if big_shape.is_some() {
-            let primary = primary_shape.or_else(|| {
-                self.font_data("simplex.shx")
-                    .and_then(super::shx::ShapeFont::load_bytes)
-            }).unwrap_or_else(super::stroke_font::font);
+        if !style.big_font_file.is_empty() {
+            let fallback = self.font_data("simplex.shx")
+                .and_then(super::shx::ShapeFont::load_bytes)
+                .unwrap_or_else(super::stroke_font::font);
+            let primary = primary_shape.unwrap_or_else(|| fallback.clone());
             let lower = style.big_font_file.to_ascii_lowercase();
             let catalog_encoding = self.font_encodings.iter().find_map(|(name, value)| {
                 let requested = lower_file_name(&style.big_font_file);
@@ -1967,7 +1968,8 @@ impl Compiler<'_> {
             };
             return Some(FaceFont::ShapeWithBig {
                 primary,
-                big: big_shape.unwrap(),
+                big: big_shape,
+                fallback,
                 encoding,
             });
         }
@@ -2189,16 +2191,20 @@ impl Compiler<'_> {
                     / font.above()
                     * width_factor
             }
-            FaceFont::ShapeWithBig { primary, big, encoding } => {
+            FaceFont::ShapeWithBig { primary, big, fallback, encoding } => {
                 let advance = text.value.chars().map(|ch| {
                     let bytes = encoding.encode(&ch.to_string()).0;
                     if bytes.len() == 2 {
                         let number = u16::from_be_bytes([bytes[0], bytes[1]]);
-                        if big.contains_number(number) {
-                            return big.glyph(number).1;
+                        if let Some(glyph) = big.as_ref().filter(|font| font.contains_number(number)) {
+                            return glyph.glyph(number).1;
                         }
                     }
-                    primary.glyph_for_char(ch).1
+                    if ch.is_ascii() {
+                        primary.glyph_for_char(ch).1
+                    } else {
+                        fallback.glyph_for_char(ch).1
+                    }
                 }).sum::<f64>();
                 advance * height / primary.above() * width_factor
             }

@@ -1880,7 +1880,7 @@ impl Compiler<'_> {
             if let Some(font) = self.load_style_font(style) {
                 return Some(font);
             }
-            for name in [&style.font_file, &style.true_type_font] {
+            for name in [&style.font_file, &style.true_type_font, &style.big_font_file] {
                 if name.is_empty() || !(is_ttf_name(name) || *name == style.true_type_font) {
                     continue;
                 }
@@ -1893,6 +1893,11 @@ impl Compiler<'_> {
         // Missing drawing fonts must not make text disappear. Prefer a
         // configured simplex SHX when available; otherwise use the built-in
         // single-stroke fallback.
+        if let Some(bytes) = self.font_data("simplex.shx") {
+            if let Some(font) = super::shx::ShapeFont::load_bytes(bytes) {
+                return Some(FaceFont::Shape(font));
+            }
+        }
         if let Some(path) = find_font_file(self.font_dirs, "simplex.shx", &["shx", "shp"]) {
             if let Some(font) = super::shx::ShapeFont::load(&path) {
                 return Some(FaceFont::Shape(font));

@@ -44,9 +44,7 @@
       .property-row { display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 8px; padding: 7px 2px; border-bottom: 1px solid #edf0f2; }
       .property-key { color: #71808a; }
       .property-value { overflow-wrap: anywhere; white-space: pre-wrap; }
-      #viewcube { display: none !important; position: fixed; top: 14px; right: 14px; width: 112px; height: 132px; z-index: 2; touch-action: none; opacity: .78; }
-      #viewcube canvas { display: block; width: 100%; height: 100%; }
-      #bottom-toolbar { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; align-items: stretch; gap: 2px; max-width: calc(100vw - 24px); padding: 8px 10px; border: 1px solid #e5e8ea; border-radius: 15px; background: rgba(255,255,255,.88); box-shadow: 0 5px 24px #26343d1c; backdrop-filter: blur(14px); z-index: 5; overflow-x: auto; }
+            #bottom-toolbar { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; align-items: stretch; gap: 2px; max-width: calc(100vw - 24px); padding: 8px 10px; border: 1px solid #e5e8ea; border-radius: 15px; background: rgba(255,255,255,.88); box-shadow: 0 5px 24px #26343d1c; backdrop-filter: blur(14px); z-index: 5; overflow-x: auto; }
       .tool-button { min-width: 62px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 5px 8px; border: 0; border-radius: 9px; background: transparent; color: #60727e; font-size: 12px; white-space: nowrap; }
       .tool-button:hover, .tool-button.active { background: #edf3f6; color: #28749a; }
       .tool-icon { font-size: 21px; line-height: 1.15; color: #8aa8b8; }
@@ -54,7 +52,7 @@
       #view-options.open { display: flex; }
       #view-options label { display: flex; flex-direction: column; gap: 5px; color: #71808a; font-size: 12px; }
       #view-options select { min-width: 132px; }
-      @media (max-width: 640px) { #bottom-toolbar { bottom: 10px; } .tool-button { min-width: 54px; padding-inline: 5px; } #viewcube { width: 88px; height: 104px; } }
+      @media (max-width: 640px) { #bottom-toolbar { bottom: 10px; } .tool-button { min-width: 54px; padding-inline: 5px; } }
     </style>
   </head>
   <body>
@@ -64,7 +62,6 @@
     <canvas id="measure-overlay" width="1600" height="1000" aria-hidden="true"></canvas>
     <aside id="layers" class="side-panel"><h2>图层</h2><input id="layer-search" type="search" placeholder="搜索图层名称" aria-label="搜索图层名称"><div id="layer-count" class="panel-hint"></div><div id="layer-list">加载图纸后显示图层</div></aside>
     <aside id="properties" class="side-panel"><h2>实体属性</h2><div id="property-list">选择实体后显示属性</div></aside>
-    <div id="viewcube" aria-hidden="true"><canvas width="360" height="428"></canvas></div>
     <div id="view-options">
       <label>视觉样式<select id="visual-style" disabled>
         <option value="ActiveViewport">当前视口</option><option value="2dWireframe">二维线框</option>
@@ -116,7 +113,6 @@
       const openDrawingButton = document.querySelector("#open-drawing");
       const layersPanel = document.querySelector("#layers");
       const propertiesPanel = document.querySelector("#properties");
-      let is3dModel = false;
       const viewOptions = document.querySelector("#view-options");
       let drawing = null;
       let viewer = null;
@@ -206,69 +202,6 @@
           console.warn("Automatic CAD font resolution failed; using simplex fallback.", error);
           return 0;
         }
-      };
-
-      const refreshAssembly = () => {
-        assemblyList.replaceChildren();
-        const has3d = !!viewer && is3dModel && viewer.has_3d_geometry();
-        assemblyButton.hidden = true;
-        if (!has3d) { assemblyList.textContent = "当前模型没有可浏览的装配层级"; return; }
-        const values = viewer.assembly_tree();
-        if (!values.length) { assemblyList.textContent = "当前模型没有可识别的块引用层级"; return; }
-        assemblyButton.hidden = false;
-        const root = document.createElement("ul");
-        root.className = "assembly-children";
-        const stack = [{ depth: -1, list: root, remaining: Infinity }];
-        for (let i = 0; i + 4 < values.length; i += 5) {
-          const [depthText, name, handle, childCountText, state] = values.slice(i, i + 5);
-          const depth = Number(depthText);
-          const childCount = Number(childCountText);
-          while (stack.length > 1 && depth <= stack[stack.length - 1].depth) stack.pop();
-          while (stack.length > 1 && stack[stack.length - 1].remaining <= 0) stack.pop();
-          const parent = stack[stack.length - 1];
-          const item = document.createElement("li");
-          const row = document.createElement("div");
-          row.className = "assembly-row";
-          const toggle = document.createElement("button");
-          toggle.type = "button";
-          toggle.className = "assembly-toggle";
-          toggle.textContent = childCount > 0 && state === "normal" ? "▾" : "·";
-          toggle.disabled = childCount <= 0 || state !== "normal";
-          const label = document.createElement("button");
-          label.type = "button";
-          label.className = "assembly-select";
-          label.textContent = name;
-          const meta = document.createElement("span");
-          meta.className = "assembly-meta";
-          meta.textContent = state === "external" ? "外部参照" : state === "cycle" ? "循环引用" : handle;
-          label.append(document.createTextNode(" "));
-          label.append(meta);
-          label.addEventListener("click", () => {
-            try {
-              viewer.select_entity_by_handle(handle);
-              refreshProperties(handle);
-              assemblyPanel.classList.remove("open");
-              propertiesPanel.classList.add("open");
-              setStatus("已在三维模型中选中 " + name);
-            } catch (error) { setStatus("无法选择模型部件：" + error); }
-          });
-          row.append(toggle, label);
-          item.append(row);
-          parent.list.append(item);
-          if (childCount > 0 && state === "normal") {
-            const children = document.createElement("ul");
-            children.className = "assembly-children";
-            item.append(children);
-            toggle.addEventListener("click", () => {
-              const collapsed = children.hidden;
-              children.hidden = !collapsed;
-              toggle.textContent = collapsed ? "▾" : "▸";
-            });
-            stack.push({ depth, list: children, remaining: childCount });
-          }
-          if (parent.remaining !== Infinity) parent.remaining--;
-        }
-        assemblyList.append(root);
       };
 
       const refreshProperties = (handle = null) => {
@@ -383,40 +316,6 @@
         layoutInput.disabled = true;
       };
 
-      const stopGizmoAnim = () => {
-        cancelAnimationFrame(navAnim);
-        navAnim = 0;
-        if (gizmo) gizmo.stop();
-      };
-
-      const drawGizmo = () => {
-        if (!gizmo) return;
-        try {
-          if (viewer) gizmo.draw(viewer);
-          else gizmo.draw_idle();
-        } catch (error) {
-          console.error(error);
-        }
-      };
-
-      const stepGizmo = () => {
-        navAnim = 0;
-        if (!viewer || !gizmo) return;
-        let more = false;
-        try {
-          more = gizmo.tick(viewer);
-        } catch (error) {
-          console.error(error);
-          setStatus(`ViewCube error: ${error}`);
-        }
-        if (more) navAnim = requestAnimationFrame(stepGizmo);
-      };
-
-      const startGizmoAnim = () => {
-        cancelAnimationFrame(navAnim);
-        navAnim = requestAnimationFrame(stepGizmo);
-      };
-
       const resizeCanvas = () => {
         const scale = Math.min(window.devicePixelRatio || 1, 1.25);
         const width = Math.max(1, Math.round(canvas.clientWidth * scale));
@@ -484,8 +383,6 @@
           const model3d = /\.(stl|dae|obj|gltf|glb|fbx)$/i.test(drawing.name);
           const loadedFonts = model3d ? 0 : await installAutomaticFonts(nextViewer);
           if (serial !== loadSerial) return;
-          is3dModel = model3d;
-          document.querySelector("#viewcube").style.display = is3dModel ? "block" : "none";
           const layout = populateLayouts(nextViewer.layout_names(), preferredLayout);
           if (layout === "Model") nextViewer.render();
           else nextViewer.set_layout(layout);
@@ -498,11 +395,8 @@
           if (serial === loadSerial) {
             console.error(error);
             viewer = null;
-            is3dModel = false;
-            document.querySelector("#viewcube").style.display = "none";
             refreshLayers();
                 refreshProperties();
-            assemblyPanel.classList.remove("open");
             resetLayouts();
             setControlsEnabled(false);
                 setStatus(`图纸打开失败：${error}`);
@@ -635,7 +529,7 @@
           return;
         }
         if (event.button !== 1 && event.button !== 2) return;
-        const mode = event.button === 2 ? (is3dModel ? "orbit" : "pan") : event.shiftKey ? "roll" : "pan";
+        const mode = event.button === 2 ? "pan" : event.shiftKey ? "roll" : "pan";
         drag = { id: event.pointerId, mode, x: point.x, y: point.y, cx: event.clientX, cy: event.clientY, moved: false };
         canvas.setPointerCapture(event.pointerId);
         canvas.style.cursor = mode === "pan" ? "grabbing" : "crosshair";
@@ -667,7 +561,6 @@
           pendingPanY += dy;
           scheduleCameraFrame();
         }
-        if (drag.mode !== "pan") drawGizmo();
         if(measureAnnotations.length){measureAnnotations=[];measurePoints=[];drawMeasurements();}
       });
 
@@ -716,9 +609,9 @@
       document.querySelector("#toggle-view-options").addEventListener("click", () => viewOptions.classList.toggle("open"));
       zoomInButton.addEventListener("click", () => withViewer((active) => active.zoom_at(0.8, canvas.width / 2, canvas.height / 2)));
       zoomOutButton.addEventListener("click", () => withViewer((active) => active.zoom_at(1.25, canvas.width / 2, canvas.height / 2)));
-      fitButton.addEventListener("click", () => { stopGizmoAnim(); measureAnnotations=[]; measurePoints=[]; drawMeasurements(); withViewer((active) => active.fit()); drawGizmo(); });
-      rotateLeft.addEventListener("click", () => { stopGizmoAnim(); measureAnnotations=[]; measurePoints=[]; drawMeasurements(); withViewer((active) => active.roll(-Math.PI / 12)); drawGizmo(); });
-      rotateRight.addEventListener("click", () => { stopGizmoAnim(); measureAnnotations=[]; measurePoints=[]; drawMeasurements(); withViewer((active) => active.roll(Math.PI / 12)); drawGizmo(); });
+      fitButton.addEventListener("click", () => { measureAnnotations=[]; measurePoints=[]; drawMeasurements(); withViewer((active) => active.fit()); });
+      rotateLeft.addEventListener("click", () => { measureAnnotations=[]; measurePoints=[]; drawMeasurements(); withViewer((active) => active.roll(-Math.PI / 12)); });
+      rotateRight.addEventListener("click", () => { measureAnnotations=[]; measurePoints=[]; drawMeasurements(); withViewer((active) => active.roll(Math.PI / 12)); });
       const selectDrawingFile = (file) => {
         if (!file) return;
         if (!/\.(dwg|dxf)$/i.test(file.name)) {
@@ -728,11 +621,8 @@
         cancelPendingCameraInput();
         drawing = file;
         viewer = null;
-        is3dModel = false;
-        document.querySelector("#viewcube").style.display = "none";
         refreshLayers();
         refreshProperties();
-        assemblyPanel.classList.remove("open");
         resetLayouts();
         setControlsEnabled(false);
         renderCurrent();
@@ -770,62 +660,6 @@
         selectDrawingFile(event.dataTransfer.files[0]);
       });
       addEventListener("resize", scheduleResize);
-
-      const navPoint = (event) => {
-        const rect = navCanvas.getBoundingClientRect();
-        return {
-          x: event.clientX - rect.left,
-          y: event.clientY - rect.top,
-        };
-      };
-
-      const navError = (error) => {
-        console.error(error);
-        setStatus(`ViewCube error: ${error}`);
-      };
-
-      const releaseNav = (event) => {
-        if (!viewer || !gizmo) return;
-        try {
-          if (gizmo.pointer_up(viewer, event.pointerId)) startGizmoAnim();
-        } catch (error) {
-          navError(error);
-        }
-      };
-
-      navCanvas.addEventListener("contextmenu", (event) => event.preventDefault());
-      navCanvas.addEventListener("pointerdown", (event) => {
-        if (!viewer || !gizmo || event.button !== 0) return;
-        event.preventDefault();
-        const point = navPoint(event);
-        try {
-          gizmo.pointer_down(viewer, point.x, point.y, event.pointerId);
-        } catch (error) {
-          navError(error);
-          return;
-        }
-        navCanvas.setPointerCapture(event.pointerId);
-      });
-      navCanvas.addEventListener("pointermove", (event) => {
-        if (!viewer || !gizmo) return;
-        const point = navPoint(event);
-        try {
-          gizmo.pointer_move(viewer, point.x, point.y, event.pointerId);
-        } catch (error) {
-          navError(error);
-        }
-      });
-      navCanvas.addEventListener("pointerup", releaseNav);
-      navCanvas.addEventListener("pointercancel", releaseNav);
-      navCanvas.addEventListener("lostpointercapture", releaseNav);
-      navCanvas.addEventListener("pointerleave", () => {
-        if (!viewer || !gizmo) return;
-        try {
-          gizmo.pointer_leave(viewer);
-        } catch (error) {
-          navError(error);
-        }
-      });
 
       await init(
         new URL(`./pkg/acadrust_wasm_viewer_bg.wasm?v=${pkgVersion}`, import.meta.url),

@@ -15,7 +15,7 @@
       button:disabled, select:disabled { opacity: .45; cursor: default; }
       input { max-width: 26vw; }
       #file { display: none; }
-      #status { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); z-index: 4; max-width: min(80vw, 760px); padding: 7px 12px; border-radius: 18px; background: rgba(255,255,255,.86); color: #687780; box-shadow: 0 2px 12px #24313a12; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+      #status { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); z-index: 8; width: max-content; max-width: min(92vw, 760px); max-height: 35vh; overflow: auto; padding: 8px 12px; border-radius: 12px; background: rgba(255,255,255,.96); color: #687780; box-shadow: 0 2px 12px #24313a12; white-space: normal; overflow-wrap: anywhere; text-align: center; pointer-events: auto; }
       #canvas { display: block; width: 100vw; height: 100vh; touch-action: none; cursor: default; }
       body.drag-over::after { content: "释放以打开 DWG / DXF 图纸"; position: fixed; inset: 14px; z-index: 10; display: grid; place-items: center; border: 2px dashed #4b9abb; border-radius: 16px; background: rgba(235,247,252,.72); color: #286d8b; font-size: 18px; font-weight: 600; pointer-events: none; }
       #measure-overlay { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 1; }

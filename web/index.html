@@ -23,11 +23,6 @@
       .layer-controls { display: flex; align-items: center; gap: 8px; color: #aab6bf; font-size: 12px; }
       .layer-controls label { display: inline-flex; gap: 3px; }
       .layer-state { grid-column: 1 / -1; color: #8998a3; font-size: 11px; }
-      #font-status { margin-top: 18px; border-top: 1px solid #46545f; padding-top: 10px; }
-      #font-status h3 { margin: 0 0 8px; font-size: 13px; }
-      .font-row { padding: 6px 2px; border-bottom: 1px solid #394650; overflow-wrap: anywhere; }
-      .font-row small { display: block; margin-top: 3px; color: #9eabb5; }
-      .font-missing { color: #f0bd75; }
       #properties { position: fixed; right: 0; top: 48px; bottom: 0; width: 260px; box-sizing: border-box; overflow: auto; padding: 10px; background: #26313a; border-left: 1px solid #46545f; }
       #properties h2 { margin: 0 0 10px; font-size: 14px; font-weight: 600; }
       .property-row { display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 8px; padding: 6px 2px; border-bottom: 1px solid #394650; }
@@ -70,7 +65,7 @@
       <button id="rotate-right" type="button" disabled title="Roll clockwise">Roll right</button>
       <span id="status">Choose a drawing. Left click selects, scroll zooms, middle mouse pans, right mouse orbits, Escape clears. Fonts are resolved automatically; unavailable fonts fall back to simplex SHX.</span>
     </header>
-    <aside id="layers"><h2>图层</h2><div id="layer-list">加载图纸后显示图层</div><section id="font-status"><h3>文字样式 / 字体</h3><div id="font-list">加载图纸后检查字体</div></section></aside>
+    <aside id="layers"><h2>图层</h2><div id="layer-list">加载图纸后显示图层</div></aside>
     <aside id="properties"><h2>实体属性</h2><div id="property-list">选择实体后显示属性</div></aside>
     <canvas id="canvas" width="1600" height="1000"></canvas>
     <div id="viewcube" title="ViewCube. Drag to orbit. Click a face, edge, or corner.">

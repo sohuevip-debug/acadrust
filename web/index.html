@@ -537,12 +537,12 @@
           handle = viewer.select_at(point.x, point.y, pickTolerance());
         } catch (error) {
           console.error(error);
-          setStatus(`Selection failed: ${error}`);
+          setStatus(`实体选择失败：${error}`);
           return;
         }
         canvas.style.cursor = handle ? "pointer" : "default";
         refreshProperties(handle);
-        setStatus(handle ? `Selected entity ${handle}` : "Selection cleared");
+        setStatus(handle ? `已选择实体 ${handle}` : "已清除选择");
       };
 
       canvas.addEventListener("pointerdown", (event) => {
@@ -573,7 +573,7 @@
         drag.x = point.x;
         drag.y = point.y;
         if (drag.mode === "select") {
-          if (Math.abs(dx) + Math.abs(dy) > 1) drag.moved = true;
+          const threshold = 3 * canvasPixelScale();\n          if (Math.hypot(point.x - drag.startX, point.y - drag.startY) > threshold) drag.moved = true;
           return;
         }
         if (drag.mode === "roll") {

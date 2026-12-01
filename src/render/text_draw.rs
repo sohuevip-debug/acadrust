@@ -293,6 +293,40 @@ mod big_font_tests {
     }
 
     #[test]
+    fn chinese_glyph_searches_later_bigfont_faces_before_question_mark_fallback() {
+        let primary = shape_font(r#"*0,4,PRIMARY
+6,2,0,0
+"#);
+        let first_big = shape_font(r#"*0,4,FIRST
+6,2,0,0
+*1234,12,OTHER
+1,8,(4,6),8,(4,-6),2,8,(2,0),0
+"#);
+        // GBK("中") = D6 D0 = 54992. This face is second in the fallback chain.
+        let second_big = shape_font(
+            r#"*0,4,SECOND
+6,2,0,0
+*54992,12,CJK
+1,8,(4,6),8,(4,-6),2,8,(2,0),0
+"#,
+        );
+        let fallback = shape_font(r#"*0,4,SIMPLEX
+6,2,0,0
+"#);
+        let big_fonts = vec![
+            (first_big, encoding_rs::GBK),
+            (second_big, encoding_rs::GBK),
+        ];
+        let strokes = place_label_with_big_fonts(
+            &primary,
+            &big_fonts,
+            &fallback,
+            &label("中"),
+        );
+        assert!(!strokes.is_empty(), "later BIGFONT face should supply the glyph");
+    }
+
+    #[test]
     fn missing_chinese_big_font_glyph_uses_visible_vector_question_mark() {
         let primary = shape_font(r#"*0,4,PRIMARY
 6,2,0,0

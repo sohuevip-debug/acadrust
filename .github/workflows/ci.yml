@@ -64,6 +64,21 @@ jobs:
       - name: Check all features
         run: cargo check --lib --all-features --target wasm32-unknown-unknown
 
+  wasm-viewer:
+    name: Check WebAssembly Viewer
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: wasm-viewer
+      - name: Check the actual browser viewer crate
+        run: cargo check --manifest-path web/Cargo.toml --target wasm32-unknown-unknown
+
   freebsd:
     name: Check FreeBSD (${{ matrix.target }})
     runs-on: ubuntu-latest

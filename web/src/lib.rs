@@ -204,6 +204,36 @@ impl Viewer {
         self.render()
     }
 
+    /// Apply a coalesced zoom and pan, then submit exactly one frame.
+    /// This is the high-frequency navigation entry point used by the browser.
+    pub fn navigate(
+        &mut self,
+        factor: f64,
+        x: f64,
+        y: f64,
+        dx: f64,
+        dy: f64,
+    ) -> Result<(), JsValue> {
+        if !factor.is_finite() || factor <= 0.0 || !dx.is_finite() || !dy.is_finite() {
+            return Err(js_error("navigation values must be finite and zoom positive"));
+        }
+        if factor != 1.0 {
+            if !x.is_finite() || !y.is_finite() {
+                return Err(js_error("zoom position must be finite"));
+            }
+            let old_offset = self.cursor_offset(x, y);
+            self.view.height = (self.view.height * factor).clamp(1e-9, 1e300);
+            let new_offset = self.cursor_offset(x, y);
+            self.view.target = self.view.target + (old_offset - new_offset);
+        }
+        if dx != 0.0 || dy != 0.0 {
+            let scale = self.view.height / self.config.height.max(1) as f64;
+            let (right, up, _) = self.view.basis();
+            self.view.target = self.view.target + right * (-dx * scale) + up * (dy * scale);
+        }
+        self.render()
+    }
+
     /// Roll the view around a canvas-pixel position.
     pub fn rotate_at(&mut self, radians: f64, x: f64, y: f64) -> Result<(), JsValue> {
         if !radians.is_finite() {
@@ -706,6 +736,9 @@ impl Viewer {
             &queue,
             &RendererConfig {
                 format: config.format,
+                // CAD line strokes are analytically antialiased in the shader;
+                // avoid 4x MSAA over a full-screen drawing on every pan/zoom.
+                samples: 1,
                 ..RendererConfig::default()
             },
         );

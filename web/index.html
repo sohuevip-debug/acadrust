@@ -344,7 +344,8 @@
           refreshLayers();
           refreshProperties();
           setControlsEnabled(true);
-          setStatus(`${drawing.name} 已打开${layout === "Model" ? "" : `（布局 ${layout}）`}，自动匹配 ${loadedFonts} 个 SHX 字体`);
+          const fontSummary = `SHX 已加载 ${loadedFonts.loaded} 个，未匹配 ${loadedFonts.missing.length} 个，加载失败 ${loadedFonts.failed.length} 个`;
+          setStatus(`${drawing.name} 已打开${layout === "Model" ? "" : `（布局 ${layout}）`}，${fontSummary}`);
         } catch (error) {
           disposeViewer(pendingViewer);
           if (serial === loadSerial) {

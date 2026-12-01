@@ -197,3 +197,81 @@ pub(crate) fn quick_box(label: &GlyphLabel<'_>) -> Vec<Vector3> {
         .map(|point| anchor + basis * (rotation * point))
         .collect()
 }
+
+#[cfg(test)]
+mod big_font_tests {
+    use super::*;
+
+    fn shape_font(source: &str) -> ShapeFont {
+        ShapeFont::load_bytes(source.as_bytes()).expect("valid test SHP font")
+    }
+
+    fn label(text: &str) -> GlyphLabel<'_> {
+        GlyphLabel {
+            text,
+            shape_number: None,
+            insertion: Vector3::ZERO,
+            alignment: Vector3::ZERO,
+            use_alignment: false,
+            height: 1.0,
+            rotation: 0.0,
+            width_factor: 1.0,
+            oblique: 0.0,
+            horizontal: 0,
+            vertical: 0,
+            normal: Vector3::UNIT_Z,
+            backward: false,
+            upside_down: false,
+        }
+    }
+
+    #[test]
+    fn western_missing_from_primary_uses_simplex_fallback() {
+        let primary = shape_font("*0,4,PRIMARY\\n6,2,0,0\\n");
+        let simplex = shape_font(
+            "*0,4,SIMPLEX\\n6,2,0,0\\n*66,12,B\\n1,8,(4,6),8,(4,-6),2,8,(2,0),0\\n",
+        );
+        let strokes = place_label_with_big_font(
+            &primary,
+            None,
+            &simplex,
+            encoding_rs::GBK,
+            &label("B"),
+        );
+        assert!(!strokes.is_empty(), "missing Western glyph should use simplex");
+    }
+
+    #[test]
+    fn chinese_glyph_uses_gbk_big_font() {
+        // GBK("中") is D6 D0, stored as the Big Font shape number 0xD6D0.
+        let primary = shape_font("*0,4,PRIMARY\\n6,2,0,0\\n");
+        let big = shape_font(
+            "*0,4,BIG\\n6,2,0,0\\n*54992,12,CJK\\n1,8,(4,6),8,(4,-6),2,8,(2,0),0\\n",
+        );
+        let simplex = shape_font("*0,4,SIMPLEX\\n6,2,0,0\\n");
+        let strokes = place_label_with_big_font(
+            &primary,
+            Some(&big),
+            &simplex,
+            encoding_rs::GBK,
+            &label("中"),
+        );
+        assert!(!strokes.is_empty(), "Chinese glyph should come from Big Font");
+    }
+
+    #[test]
+    fn missing_chinese_big_font_glyph_is_not_replaced_with_question_mark() {
+        let primary = shape_font("*0,4,PRIMARY\\n6,2,0,0\\n");
+        let simplex = shape_font(
+            "*0,4,SIMPLEX\\n6,2,0,0\\n*63,12,QUESTION\\n1,8,(4,6),8,(4,-6),2,8,(2,0),0\\n",
+        );
+        let strokes = place_label_with_big_font(
+            &primary,
+            None,
+            &simplex,
+            encoding_rs::GBK,
+            &label("中"),
+        );
+        assert!(strokes.is_empty(), "missing Chinese glyph must not become '?'");
+    }
+}

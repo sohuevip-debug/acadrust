@@ -1851,6 +1851,22 @@ impl Compiler<'_> {
         let style = doc.text_styles.get(style_name);
         if let Some(style) = style {
             if let Some(font) = self.load_style_font(style) {
+                let ttf_name = if !style.true_type_font.is_empty() {
+                    style.true_type_font.as_str()
+                } else if is_ttf_name(&style.font_file) {
+                    style.font_file.as_str()
+                } else {
+                    ""
+                };
+                if !ttf_name.is_empty()
+                    && self.font_data(ttf_name).is_none()
+                    && find_font_file(self.font_dirs, ttf_name, &["ttf", "ttc", "otf", "woff", "woff2"]).is_none()
+                {
+                    let missing = lower_file_name(ttf_name);
+                    if !self.scene.missing_fonts.contains(&missing) {
+                        self.scene.missing_fonts.push(missing);
+                    }
+                }
                 return Some(font);
             }
             for name in [&style.font_file, &style.true_type_font, &style.big_font_file] {

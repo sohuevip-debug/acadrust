@@ -52,7 +52,6 @@ pub(crate) fn compile(doc: &CadDocument, options: &CompileOptions) -> Scene {
         font_encodings: &options.font_encodings,
         resource_dirs: &options.resource_dirs,
         fonts: HashMap::new(),
-        ttf_fonts: HashMap::new(),
         sheet,
         pattern_scale: 1.0,
         viewport_frozen: HashSet::new(),
@@ -108,9 +107,6 @@ struct Compiler<'a> {
     font_encodings: &'a [(String, String)],
     resource_dirs: &'a [std::path::PathBuf],
     fonts: HashMap<String, Option<FaceFont>>,
-    /// Parsed TrueType fonts, keyed by path. MText layout asks for advances
-    /// repeatedly, so parsing the file per call would dominate compile time.
-    ttf_fonts: HashMap<std::path::PathBuf, Option<fontdue::Font>>,
     /// Layout tab. Lineweights are paper millimetres, and viewports open model space.
     sheet: bool,
     /// Extra multiplier for linetype lengths. Viewport contents use the
@@ -249,40 +245,6 @@ const UNBOUNDED: (Vector3, Vector3) = (
         z: f64::INFINITY,
     },
 );
-
-/// A resolved TrueType font. `path` is empty when the bytes came from
-/// `CompileOptions::font_files`; `name` is the lower-case file name.
-#[derive(Clone)]
-struct TtfRef {
-    name: String,
-    path: std::path::PathBuf,
-}
-
-impl TtfRef {
-    fn cache_key(&self) -> std::path::PathBuf {
-        if self.path.as_os_str().is_empty() {
-            std::path::PathBuf::from(format!("memory:{}", self.name))
-        } else {
-            self.path.clone()
-        }
-    }
-}
-
-enum FaceFont {
-    Shape(super::shx::ShapeFont),
-    ShapeWithBig {
-        primary: super::shx::ShapeFont,
-        big: Option<super::shx::ShapeFont>,
-        fallback: super::shx::ShapeFont,
-        encoding: &'static encoding_rs::Encoding,
-    },
-    TrueType(TtfRef),
-}
-
-enum PreparedLabel {
-    Strokes(Vec<Vec<Vector3>>),
-    TrueType(TtfRef),
-}
 
 fn is_ttf_name(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
@@ -1715,92 +1677,37 @@ impl Compiler<'_> {
         entity: &EntityType,
         frame: &Frame,
         anchor_transform: &Transform,
-        glyph_transform: &Transform,
+        _glyph_transform: &Transform,
         source: EntityRef,
     ) {
         let effective_label = self.effective_label(label, style_name);
         let label = &effective_label;
-        // Always compile actual SHX strokes for viewing. Do not honor QTEXTMODE's
-        // placeholder boxes: they hide the drawing's real text content.
-        let produced = match self.font_for(style_name) {
-            None => None,
-            Some(FaceFont::Shape(font)) => Some(PreparedLabel::Strokes(
-                super::text_draw::place_label(font, label),
-            )),
+        // All CAD text is compiled into SHX/SHP stroke chains. There is no
+        // TrueType or raster-atlas rendering path in the viewer.
+        let chains = match self.font_for(style_name) {
+            None => {
+                self.scene.skipped.push(SkippedEntity {
+                    kind: kind_of(entity).to_string(),
+                    reason: format!("font for style {style_name} was not found"),
+                    source,
+                });
+                return;
+            }
+            Some(FaceFont::Shape(font)) => super::text_draw::place_label(font, label),
             Some(FaceFont::ShapeWithBig { primary, big, fallback, encoding }) =>
-                Some(PreparedLabel::Strokes(super::text_draw::place_label_with_big_font(
+                super::text_draw::place_label_with_big_font(
                     primary, big.as_ref(), fallback, encoding, label,
-                ))),
-            Some(FaceFont::TrueType(font)) => Some(PreparedLabel::TrueType(font.clone())),
-        };
-        let Some(produced) = produced else {
-            self.scene.skipped.push(SkippedEntity {
-                kind: kind_of(entity).to_string(),
-                reason: format!("font for style {style_name} was not found"),
-                source,
-            });
-            return;
+                ),
         };
         let mut style = resolve_style(self.doc, entity.common(), frame, &self.visual, self.sheet);
         apply_face_color(&mut style.rgb, self.visual.face_color);
-        match produced {
-            PreparedLabel::Strokes(chains) => {
-                for chain in chains {
-                    self.emit_plain(
-                        &world(anchor_transform, chain),
-                        &[],
-                        style.clone(),
-                        source.clone(),
-                    );
-                }
-            }
-            PreparedLabel::TrueType(font) => {
-                self.note_memory_font(&font);
-                let anchor = world(
-                    anchor_transform,
-                    vec![if label.use_alignment {
-                        label.alignment
-                    } else {
-                        label.insertion
-                    }],
-                );
-                let local_x = Matrix3::arbitrary_axis(label.normal)
-                    * (Matrix3::rotation_z(label.rotation) * Vector3::UNIT_X);
-                let local_y = Matrix3::arbitrary_axis(label.normal)
-                    * (Matrix3::rotation_z(label.rotation) * Vector3::UNIT_Y);
-                let axis_x = glyph_transform.apply_rotation(local_x);
-                let axis_y = glyph_transform.apply_rotation(local_y);
-                let scale_x = axis_x.length().max(1e-9);
-                let scale_y = axis_y.length().max(1e-9);
-                self.scene.glyphs.push(super::scene::GlyphRun {
-                    text: label.text.to_string(),
-                    anchor: anchor.first().copied().unwrap_or(label.insertion),
-                    rotation: 0.0,
-                    height: label.height * scale_y,
-                    width_factor: label.width_factor * scale_x / scale_y,
-                    horizontal: label.horizontal,
-                    vertical: label.vertical,
-                    normal: {
-                        let normal = axis_x.cross(&axis_y);
-                        if normal.length_squared() > 1e-18 {
-                            normal * (1.0 / normal.length())
-                        } else {
-                            Vector3::UNIT_Z
-                        }
-                    },
-                    axis_x: axis_x * (1.0 / scale_x),
-                    axis_y: axis_y * (1.0 / scale_y),
-                    oblique: label.oblique,
-                    backward: label.backward,
-                    upside_down: label.upside_down,
-                    font: font.name.clone(),
-                    font_path: font.path.clone(),
-                    rgb: style.rgb,
-                    aci7: style.aci7,
-                    opacity: style.opacity,
-                    source,
-                });
-            }
+        for chain in chains {
+            self.emit_plain(
+                &world(anchor_transform, chain),
+                &[],
+                style.clone(),
+                source.clone(),
+            );
         }
     }
 
@@ -1852,57 +1759,6 @@ impl Compiler<'_> {
             normal: label.normal,
             backward: label.backward || style.flags.backward,
             upside_down: label.upside_down || style.flags.upside_down,
-        }
-    }
-
-    fn ttf_font(&mut self, font: &TtfRef) -> Option<&fontdue::Font> {
-        let key = font.cache_key();
-        if !self.ttf_fonts.contains_key(&key) {
-            let bytes = if font.path.as_os_str().is_empty() {
-                self.memory_ttf(&font.name).map(|(_, bytes)| bytes.to_vec())
-            } else {
-                std::fs::read(&font.path).ok()
-            };
-            let parsed = bytes.and_then(|bytes| {
-                fontdue::Font::from_bytes(bytes, fontdue::FontSettings::default()).ok()
-            });
-            self.ttf_fonts.insert(key.clone(), parsed);
-        }
-        self.ttf_fonts.get(&key).and_then(|font| font.as_ref())
-    }
-
-    /// A TrueType, collection or OpenType file from `font_files`, matched
-    /// case-insensitively on the file name, or on the stem when `requested`
-    /// has no extension (a typeface name such as `Arial`).
-    fn memory_ttf(&self, requested: &str) -> Option<(String, &[u8])> {
-        let wanted = lower_file_name(requested);
-        let has_extension = std::path::Path::new(&wanted).extension().is_some();
-        self.font_files.iter().find_map(|(name, bytes)| {
-            let file = lower_file_name(name);
-            if !is_ttf_name(&file) {
-                return None;
-            }
-            let matches = file == wanted
-                || (!has_extension
-                    && std::path::Path::new(&file)
-                        .file_stem()
-                        .is_some_and(|stem| stem.to_string_lossy() == wanted));
-            matches.then_some((file, bytes.as_slice()))
-        })
-    }
-
-    /// Record the bytes of an in-memory font that glyph runs rely on.
-    fn note_memory_font(&mut self, font: &TtfRef) {
-        if !font.path.as_os_str().is_empty()
-            || self.scene.fonts.iter().any(|(name, _)| *name == font.name)
-        {
-            return;
-        }
-        let shared = self
-            .memory_ttf(&font.name)
-            .map(|(name, bytes)| (name, std::sync::Arc::<[u8]>::from(bytes)));
-        if let Some(shared) = shared {
-            self.scene.fonts.push(shared);
         }
     }
 
@@ -2231,18 +2087,6 @@ impl Compiler<'_> {
                     primary.above() * 0.6
                 }).sum::<f64>();
                 advance * height / primary.above() * width_factor
-            }
-            FaceFont::TrueType(font) => {
-                let font = font.clone();
-                let Some(font) = self.ttf_font(&font) else {
-                    return fallback;
-                };
-                text.value
-                    .chars()
-                    .map(|ch| font.metrics(ch, 1.0).advance_width as f64)
-                    .sum::<f64>()
-                    * height
-                    * width_factor
             }
         }
     }
@@ -3846,19 +3690,6 @@ impl Compiler<'_> {
                     }).collect::<Vec<_>>(),
                     primary.above(),
                 ),
-                FaceFont::TrueType(font) => {
-                    let font = font.clone();
-                    let advances = self
-                        .ttf_font(&font)
-                        .map(|font| {
-                            data.text
-                                .chars()
-                                .map(|ch| font.metrics(ch, 1.0).advance_width as f64)
-                                .collect::<Vec<_>>()
-                        })
-                        .unwrap_or_else(|| vec![0.5; data.text.chars().count()]);
-                    (advances, 1.0)
-                }
             }
         };
         let unit = if data.text_size > 0.0 && above > 0.0 {

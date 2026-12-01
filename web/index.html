@@ -137,12 +137,13 @@
           const wanted = [primary, big, trueType].filter(Boolean);
           const unresolved = wanted.filter((name) => {
             const base = name.split(/[\\/]/).pop().toLowerCase();
-            return missing.has(base);
+            const builtInTextFallback = base === "txt";
+            return missing.has(base) || (!builtInTextFallback && !viewer.has_uploaded_font(name));
           });
           if (unresolved.length) {
             const warning = document.createElement("small");
             warning.className = "font-missing";
-            warning.textContent = `缺失：${unresolved.join(", ")}（文字可能使用笔画字体回退）`;
+            warning.textContent = `未匹配上传字体：${unresolved.join(", ")}（可能使用内置笔画字体回退）`;
             row.append(warning);
           }
           fragment.append(row);

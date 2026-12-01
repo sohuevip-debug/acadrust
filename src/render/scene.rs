@@ -19,9 +19,44 @@ impl EntityRef {
     }
 
     /// True when `handle` selects this primitive, either directly or through
-    /// an enclosing insert.
+    /// any insert in its nested block-reference path.
     pub fn selected_by(&self, handle: Handle) -> bool {
-        handle == self.handle || handle == self.selection_handle()
+        handle == self.handle || self.insert_path.contains(&handle)
+    }
+}
+
+#[cfg(test)]
+mod entity_ref_tests {
+    use super::*;
+
+    #[test]
+    fn nested_insert_can_select_its_descendant_geometry() {
+        let outer = Handle::new(0x10);
+        let inner = Handle::new(0x20);
+        let geometry = Handle::new(0x30);
+        let source = EntityRef {
+            handle: geometry,
+            insert_path: vec![outer, inner],
+        };
+
+        assert!(source.selected_by(outer));
+        assert!(source.selected_by(inner));
+        assert!(source.selected_by(geometry));
+        assert!(!source.selected_by(Handle::new(0x40)));
+        assert_eq!(source.selection_handle(), outer);
+    }
+
+    #[test]
+    fn top_level_geometry_selects_its_own_handle() {
+        let geometry = Handle::new(0x30);
+        let source = EntityRef {
+            handle: geometry,
+            insert_path: Vec::new(),
+        };
+
+        assert!(source.selected_by(geometry));
+        assert!(!source.selected_by(Handle::new(0x40)));
+        assert_eq!(source.selection_handle(), geometry);
     }
 }
 

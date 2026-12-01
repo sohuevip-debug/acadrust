@@ -2124,8 +2124,8 @@ impl Compiler<'_> {
             let source_y = relative.dot(&y_axis);
             if source_row_y.is_none_or(|previous| (previous - source_y).abs() > 1e-7) {
                 source_row_y = Some(source_y);
-                row_start = text.insertion_point;
-                line_y = source_y + extra_line_offset;
+                row_start = text.insertion_point + y_axis * extra_line_offset;
+                line_y = 0.0;
                 cursor = 0.0;
             }
 

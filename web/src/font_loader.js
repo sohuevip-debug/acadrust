@@ -69,7 +69,13 @@ export class CadFontLoader {
           if (!Array.isArray(items)) throw new Error("font index must be an array");
           const byName = new Map();
           for (const item of items) {
-            if (!item || typeof item.file !== "string" || item.type !== "shx") continue;
+            if (!item || typeof item.file !== "string") continue;
+            const extension = item.file.toLowerCase().split(".").pop();
+            const supportedType = ["shx", "mesh", "ttf", "truetype"].includes(
+              String(item.type || "").toLowerCase()
+            );
+            const supportedExtension = ["shx", "shp", "ttf", "ttc", "otf"].includes(extension);
+            if (!supportedType && !supportedExtension) continue;
             for (const alias of [item.file, ...(Array.isArray(item.name) ? item.name : [])]) {
               const key = fontKey(alias);
               if (key && !byName.has(key)) byName.set(key, item);

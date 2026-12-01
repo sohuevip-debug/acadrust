@@ -403,7 +403,7 @@ impl Viewer {
     pub fn entity_type_counts(&self) -> Vec<String> {
         let mut counts: HashMap<&'static str, usize> = HashMap::new();
         for entity in self.document.entities() {
-            *counts.entry(entity.as_entity().entity_type()).or_default() += 1;
+            *counts.entry(acadrust::render::entity_kind(entity)).or_default() += 1;
         }
         let mut entries: Vec<_> = counts.into_iter().collect();
         entries.sort_unstable_by(|a, b| a.0.cmp(b.0));

@@ -351,9 +351,9 @@ fn interpret_into(
             7 => {
                 let first = next(codes, &mut index) as u8;
                 if font.bigfont.is_some() && first == 0 {
-                    // Extended BigFont cell reference: code, offset, height,
-                    // and (for extended fonts) width follow the zero marker.
-                    let metrics = font.bigfont.expect("checked above");
+                    // Extended BigFont primitive reference. Its six payload
+                    // bytes are primitive number, base point, width, height.
+                    let _metrics = font.bigfont.expect("checked above");
                     // Extended subshape syntax is 7,0,shape-number,
                     // basepoint-x,basepoint-y,width,height. Shape numbers
                     // are little-endian, like the SHX directory.

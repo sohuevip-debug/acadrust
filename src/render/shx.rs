@@ -552,6 +552,9 @@ fn draw_fractional_arc(pen: &mut Pen, current: &mut Vec<Vector2>, codes: &[i16],
     let center = Vector2::new(pen.x - radius * start.cos(), pen.y - radius * start.sin());
     let span = end - start;
     let steps = ((span.abs() / (std::f64::consts::PI / 18.0)).ceil() as usize).max(1);
+    if pen.down && current.is_empty() {
+        current.push(Vector2::new(pen.x, pen.y));
+    }
     for step in 1..=steps {
         let angle = start + span * step as f64 / steps as f64;
         let point = Vector2::new(center.x + radius * angle.cos(), center.y + radius * angle.sin());
@@ -594,6 +597,9 @@ fn draw_bulge_segment(pen: &mut Pen, current: &mut Vec<Vector2>, dx: f64, dy: f6
     let start_angle = (start.y - center.y).atan2(start.x - center.x);
     let steps = ((sweep.abs() / (std::f64::consts::PI / 18.0)).ceil() as usize).max(1);
     if pen.down {
+        if current.is_empty() {
+            current.push(start);
+        }
         for step in 1..=steps {
             let angle = start_angle + sweep * step as f64 / steps as f64;
             current.push(Vector2::new(center.x + radius * angle.cos(), center.y + radius * angle.sin()));
@@ -693,6 +699,10 @@ mod tests {
             &mut fractional_stroke,
             &[0, 0, 1, 0, 0x11],
             &mut index,
+        );
+        assert_eq!(
+            fractional_stroke.first().copied(),
+            Some(Vector2::new(256.0 * start.cos(), 256.0 * start.sin())),
         );
         assert!(fractional.x.abs() < 1e-6);
         assert!((fractional.y - 256.0).abs() < 1e-6);

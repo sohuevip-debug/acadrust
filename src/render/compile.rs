@@ -2078,7 +2078,7 @@ impl Compiler<'_> {
             || self.scene.pictures.len() > pictures_before
     }
 
-    fn layout_mtext_parts(&mut self, mtext: &crate::entities::MText, parts: &mut [EntityType]) {
+    fn layout_mtext_parts(&mut self, mtext: &crate::entities::MText, parts: &mut Vec<EntityType>) {
         let normal = if mtext.normal.length_squared() > 1e-20 {
             mtext.normal.normalize()
         } else {
@@ -2093,27 +2093,92 @@ impl Compiler<'_> {
             (Matrix3::arbitrary_axis(normal) * Vector3::UNIT_X).normalize()
         };
         let y_axis = normal.cross(&x_axis).normalize();
+        let wrap_width = mtext.rectangle_width;
+        let line_spacing = mtext.height.abs()
+            * 5.0 / 3.0
+            * if mtext.line_spacing_factor > 0.0 {
+                mtext.line_spacing_factor
+            } else {
+                1.0
+            };
 
-        let mut row_y: Option<f64> = None;
+        let original = std::mem::take(parts);
+        let mut laid_out = Vec::with_capacity(original.len());
+        let mut source_row_y: Option<f64> = None;
         let mut row_start = Vector3::ZERO;
-        let mut advance = 0.0;
-        for part in parts {
-            let EntityType::Text(text) = part else {
+        let mut line_y = 0.0;
+        let mut cursor = 0.0;
+
+        for part in original {
+            let EntityType::Text(mut text) = part else {
+                laid_out.push(part);
                 continue;
             };
             let relative = text.insertion_point - mtext.insertion_point;
-            let y = relative.dot(&y_axis);
-            if row_y.is_none_or(|previous| (previous - y).abs() > 1e-7) {
-                row_y = Some(y);
+            let source_y = relative.dot(&y_axis);
+            if source_row_y.is_none_or(|previous| (previous - source_y).abs() > 1e-7) {
+                source_row_y = Some(source_y);
                 row_start = text.insertion_point;
-                advance = 0.0;
+                line_y = source_y;
+                cursor = 0.0;
             }
-            text.insertion_point = row_start + x_axis * advance;
-            if text.alignment_point.is_some() {
-                text.alignment_point = Some(text.insertion_point);
+
+            // Reflow each span with the resolved SHX/BigFont advances. Keep
+            // span styling intact by splitting only at character boundaries.
+            let mut chunk = String::new();
+            let mut chunk_start = row_start + y_axis * line_y + x_axis * cursor;
+            let mut chunk_advance = 0.0;
+            for ch in text.value.chars() {
+                if ch == '\\n' {
+                    if !chunk.is_empty() {
+                        let mut piece = text.clone();
+                        piece.value = std::mem::take(&mut chunk);
+                        piece.insertion_point = chunk_start;
+                        piece.alignment_point = None;
+                        laid_out.push(EntityType::Text(piece));
+                    }
+                    cursor += chunk_advance;
+                    line_y -= line_spacing;
+                    cursor = 0.0;
+                    chunk_advance = 0.0;
+                    chunk_start = row_start + y_axis * line_y;
+                    continue;
+                }
+
+                let mut glyph = text.clone();
+                glyph.value = ch.to_string();
+                let advance = self.text_advance(&glyph).max(0.0);
+                if wrap_width > 0.0
+                    && cursor + chunk_advance + advance > wrap_width
+                    && (cursor + chunk_advance) > 1e-9
+                {
+                    if !chunk.is_empty() {
+                        let mut piece = text.clone();
+                        piece.value = std::mem::take(&mut chunk);
+                        piece.insertion_point = chunk_start;
+                        piece.alignment_point = None;
+                        laid_out.push(EntityType::Text(piece));
+                    }
+                    cursor = 0.0;
+                    line_y -= line_spacing;
+                    chunk_advance = 0.0;
+                    chunk_start = row_start + y_axis * line_y;
+                }
+                if chunk.is_empty() {
+                    chunk_start = row_start + y_axis * line_y + x_axis * cursor;
+                }
+                chunk.push(ch);
+                chunk_advance += advance;
             }
-            advance += self.text_advance(text);
+            if !chunk.is_empty() {
+                text.value = chunk;
+                text.insertion_point = chunk_start;
+                text.alignment_point = None;
+                laid_out.push(EntityType::Text(text));
+            }
+            cursor += chunk_advance;
         }
+        *parts = laid_out;
     }
 
     fn text_advance(&mut self, text: &Text) -> f64 {

@@ -327,8 +327,13 @@
         resizeFrame = requestAnimationFrame(resizeCanvas);
       };
 
+      const canvasPixelScale = () => {
+        const width = canvas.clientWidth;
+        return width > 0 ? canvas.width / width : Math.min(window.devicePixelRatio || 1, 1.25);
+      };
+
       const drawMeasurements = () => {
-        const ctx = measureContext, scale = window.devicePixelRatio || 1;
+        const ctx = measureContext, scale = canvasPixelScale();
         ctx.clearRect(0, 0, measureOverlay.width, measureOverlay.height);
         const path = (pts, close, dashed) => { if (!pts.length) return; ctx.beginPath(); ctx.setLineDash(dashed ? [7*scale,5*scale] : []); ctx.moveTo(pts[0].x,pts[0].y); for(let i=1;i<pts.length;i++)ctx.lineTo(pts[i].x,pts[i].y); if(close)ctx.closePath(); ctx.stroke(); ctx.setLineDash([]); };
         const dot = p => { ctx.beginPath(); ctx.arc(p.x,p.y,4*scale,0,Math.PI*2); ctx.fill(); ctx.stroke(); };
@@ -455,7 +460,7 @@
         if(measureAnnotations.length){measureAnnotations=[];measurePoints=[];drawMeasurements();}
       }, { passive: false });
 
-      const pickTolerance = () => 4 * (window.devicePixelRatio || 1);
+      const pickTolerance = () => 4 * canvasPixelScale();
       let hoverSerial = 0;
 
       const hoverEntity = (point) => {

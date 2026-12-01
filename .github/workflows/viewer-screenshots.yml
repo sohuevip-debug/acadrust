@@ -27,7 +27,7 @@ jobs:
           cargo build --manifest-path web/Cargo.toml --target wasm32-unknown-unknown
           wasm-bindgen --target web --out-dir web/pkg web/target/wasm32-unknown-unknown/debug/acadrust_wasm_viewer.wasm
       - name: Get public CAD sample drawings
-        run: git clone --depth 1 https://github.com/mlightcad/cad-data.git cad-data
+        run: git clone --depth 1 https://github.com/sohuevip-debug/cad-data.git cad-data
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -46,7 +46,9 @@ jobs:
             cad-data/data/block-color.dxf \
             cad-data/data/hatch.dxf \
             cad-data/data/baseline-sample.dwg \
-            cad-data/data/canteen.dwg
+            cad-data/data/canteen.dwg \
+            cad-data/data/lockers.dwg \
+            cad-data/data/patient-chairs.dwg
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4

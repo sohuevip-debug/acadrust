@@ -509,8 +509,11 @@ fn disp(value: i16) -> f64 {
 }
 
 fn draw_octant(pen: &mut Pen, current: &mut Vec<Vector2>, radius: f64, spec: i16) {
-    let clockwise = spec < 0;
-    let spec = spec.unsigned_abs();
+    // Binary SHX stores specification bytes unsigned; direction is the sign
+    // bit of the original 8-bit value, not the sign of the widened i16.
+    let signed_spec = spec as u8 as i8 as i16;
+    let clockwise = signed_spec < 0;
+    let spec = signed_spec.unsigned_abs();
     let start = (spec & 0x0F) as f64 * std::f64::consts::FRAC_PI_4;
     let mut span = ((spec >> 4) & 0x0F) as f64;
     if span == 0.0 {
@@ -533,13 +536,14 @@ fn draw_fractional_arc(pen: &mut Pen, current: &mut Vec<Vector2>, codes: &[i16],
     let end_offset = next(codes, index) as u8 as f64;
     let high = next(codes, index) as u8 as f64;
     let low = next(codes, index) as u8 as f64;
-    let radius = (high * 255.0 + low) * pen.scale;
-    let flag = next(codes, index);
-    let start_octant = ((flag as u16 & 0x70) >> 4) as f64;
-    let mut octants = (flag as u16 & 0x07) as f64;
+    // The high radius byte contributes 256 units, not 255.
+    let radius = (high * 256.0 + low) * pen.scale;
+    let flag = next(codes, index) as u8;
+    let start_octant = ((flag & 0x70) >> 4) as f64;
+    let mut octants = (flag & 0x07) as f64;
     if octants == 0.0 { octants = 8.0; }
     if end_offset != 0.0 { octants -= 1.0; }
-    let direction = if flag < 0 { -1.0 } else { 1.0 };
+    let direction = if (flag as i8) < 0 { -1.0 } else { 1.0 };
     let quarter = std::f64::consts::FRAC_PI_4;
     let mut start = quarter * start_octant;
     let mut end = start + quarter * octants * direction;
@@ -665,6 +669,28 @@ fn skip_command(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn binary_arc_bytes_preserve_clockwise_sign_and_full_radius() {
+        let mut clockwise = Pen { x: 0.0, y: 0.0, down: true, scale: 1.0 };
+        let mut clockwise_stroke = vec![Vector2::new(0.0, 0.0)];
+        // 0xF0 is the signed -16 spec byte: one clockwise octant.
+        draw_octant(&mut clockwise, &mut clockwise_stroke, 10.0, 0xf0);
+        assert!(clockwise.y < 0.0, "negative binary spec byte must sweep clockwise");
+
+        let start = std::f64::consts::FRAC_PI_4;
+        let mut fractional = Pen {
+            x: 256.0 * start.cos(),
+            y: 256.0 * start.sin(),
+            down: true,
+            scale: 1.0,
+        };
+        let mut fractional_stroke = Vec::new();
+        // Radius = 1*256 + 0. Sweep from 45 to 90 degrees.
+        draw_fractional_arc(&mut fractional, &mut fractional_stroke, &[0, 0, 1, 0, 0x11], &mut 0);
+        assert!(fractional.x.abs() < 1e-6);
+        assert!((fractional.y - 256.0).abs() < 1e-6);
+    }
 
     #[test]
     fn vertical_gate_skips_complete_arc_command_payloads() {

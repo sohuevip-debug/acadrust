@@ -255,6 +255,48 @@ impl Viewer {
         self.render()
     }
 
+    /// Layer names in drawing-table order.
+    pub fn layer_names(&self) -> Vec<String> {
+        self.document.layers.iter().map(|layer| layer.name.clone()).collect()
+    }
+
+    /// Whether each layer is currently visible (not off and not frozen).
+    /// The order matches layer_names().
+    pub fn layer_visibility(&self) -> Vec<bool> {
+        self.document.layers.iter().map(|layer| layer.is_visible()).collect()
+    }
+
+    /// Whether each layer is frozen. The order matches layer_names().
+    pub fn layer_frozen(&self) -> Vec<bool> {
+        self.document.layers.iter().map(|layer| layer.is_frozen()).collect()
+    }
+
+    /// Whether each layer is locked. Locking does not hide a layer.
+    /// The order matches layer_names().
+    pub fn layer_locked(&self) -> Vec<bool> {
+        self.document.layers.iter().map(|layer| layer.is_locked()).collect()
+    }
+
+    /// Turn a layer on or off, preserving its independent frozen/locked state.
+    pub fn set_layer_visibility(&mut self, name: String, visible: bool) -> Result<(), JsValue> {
+        let layer = self.document.layers.get_mut(&name)
+            .ok_or_else(|| js_error(format!("unknown layer: {name}")))?;
+        if visible {
+            layer.turn_on();
+        } else {
+            layer.turn_off();
+        }
+        self.scene = compile(&self.document, &self.options);
+        self.renderer.prepare(
+            &self.device,
+            &self.queue,
+            &self.scene,
+            &self.view,
+            (self.config.width, self.config.height),
+        );
+        self.render()
+    }
+
     /// Entity under a canvas-pixel position without selecting it. Returns the
     /// handle as AutoCAD prints it, for example `0x1F`.
     pub fn pick_at(&self, x: f64, y: f64, tolerance: f64) -> Result<Option<String>, JsValue> {
@@ -342,9 +384,11 @@ impl Viewer {
     ) -> Result<Viewer, JsValue> {
         let extension = file_name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
         let document = match extension.as_str() {
-            "dxf" => acadrust::DxfReader::from_reader(Cursor::new(bytes))
-                .and_then(|reader| reader.read())
-                .map_err(js_error)?,
+            "dxf" => {
+                let reader = acadrust::DxfReader::from_reader(Cursor::new(bytes))
+                    .map_err(js_error)?;
+                reader.read().map_err(js_error)?
+            },
             "dwg" => DwgReader::from_stream(Cursor::new(bytes))
                 .read()
                 .map_err(js_error)?,

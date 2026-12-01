@@ -117,8 +117,10 @@ impl TtfFont {
         let advance = f64::from(face.glyph_hor_advance(glyph_id).unwrap_or(0));
         let mut builder = OutlineCollector::default();
         // A missing outline is valid for spacing glyphs such as U+0020.
-        let _ = face.outline_glyph(glyph_id, &mut builder);
-        let contours = builder.finish();
+        // ttf-parser can emit partial callbacks before reporting malformed
+        // outlines, so discard the builder whenever outlining returns None.
+        let has_outline = face.outline_glyph(glyph_id, &mut builder).is_some();
+        let contours = if has_outline { builder.finish() } else { Vec::new() };
         let glyph = Some(TtfGlyph { contours, advance });
         self.cache.borrow_mut().insert(ch, glyph.clone());
         glyph

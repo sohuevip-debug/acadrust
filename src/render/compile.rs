@@ -51,6 +51,7 @@ pub(crate) fn compile(doc: &CadDocument, options: &CompileOptions) -> Scene {
         stack: HashSet::new(),
         font_dirs: &options.font_dirs,
         font_files: &options.font_files,
+        font_aliases: &options.font_aliases,
         font_encodings: &options.font_encodings,
         resource_dirs: &options.resource_dirs,
         fonts: HashMap::new(),
@@ -107,6 +108,7 @@ struct Compiler<'a> {
     stack: HashSet<String>,
     font_dirs: &'a [std::path::PathBuf],
     font_files: &'a [(String, Vec<u8>)],
+    font_aliases: &'a [(String, String)],
     font_encodings: &'a [(String, String)],
     resource_dirs: &'a [std::path::PathBuf],
     fonts: HashMap<String, Option<FaceFont>>,
@@ -2053,10 +2055,22 @@ impl Compiler<'_> {
     fn font_data(&self, requested: &str) -> Option<&[u8]> {
         let requested_file = font_file_name(requested);
         let requested_stem = font_file_stem(requested);
+        let resolved = self
+            .font_aliases
+            .iter()
+            .find_map(|(alias, target)| {
+                let alias_file = font_file_name(alias);
+                let alias_stem = font_file_stem(alias);
+                (alias_file == requested_file || alias_stem == requested_stem)
+                    .then_some(target.as_str())
+            })
+            .unwrap_or(requested);
+        let resolved_file = font_file_name(resolved);
+        let resolved_stem = font_file_stem(resolved);
         self.font_files.iter().find_map(|(name, bytes)| {
             let file = font_file_name(name);
             let stem = font_file_stem(name);
-            (file == requested_file || stem == requested_stem).then_some(bytes.as_slice())
+            (file == resolved_file || stem == resolved_stem).then_some(bytes.as_slice())
         })
     }
 

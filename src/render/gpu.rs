@@ -500,71 +500,71 @@ impl Renderer {
     /// Rebuild selection-dependent stroke vertices without touching image
     /// textures or other scene resources.
     fn prepare_strokes(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, scene: &Scene) {
-            let primitives: usize = scene
-                .strokes
-                .iter()
-                .map(|stroke| {
-                    if stroke.curves.is_empty() {
-                        stroke.points.len().saturating_sub(1)
-                    } else {
-                        stroke.curves.len()
-                    }
-                })
-                .sum();
-            let mut bytes = Vec::with_capacity(primitives * INSTANCE_STRIDE as usize);
-            for stroke in &scene.strokes {
-                let rgb = if self.is_selected(&stroke.source) {
-                    HIGHLIGHT_RGB
-                } else if stroke.style.aci7 {
-                    contrast(self.background_rgba)
-                } else {
-                    stroke.style.rgb
-                };
-                let color = [
-                    rgb[0] as f32 / 255.0,
-                    rgb[1] as f32 / 255.0,
-                    rgb[2] as f32 / 255.0,
-                    stroke.style.opacity,
-                ];
-                let (half_width, mode) = if stroke.style.sheet && scene.sheet_units_per_mm > 0.0 {
-                    (
-                        (stroke.style.lineweight_mm * 0.5 * scene.sheet_units_per_mm) as f32,
-                        2.0,
-                    )
-                } else if stroke.style.cosmetic {
-                    (0.0, 1.0)
-                } else {
-                    ((stroke.style.lineweight_mm * 0.5) as f32, 0.0)
-                };
+        let primitives: usize = scene
+            .strokes
+            .iter()
+            .map(|stroke| {
                 if stroke.curves.is_empty() {
-                    for pair in stroke.points.windows(2) {
-                        if !stroke.dot && (pair[1] - pair[0]).length_squared() <= 1e-18 {
-                            continue;
-                        }
-                        push_segment(&mut bytes, pair[0], pair[1], color, half_width, mode);
-                    }
+                    stroke.points.len().saturating_sub(1)
                 } else {
-                    for curve in &stroke.curves {
-                        push_curve(&mut bytes, curve, color, half_width, mode);
+                    stroke.curves.len()
+                }
+            })
+            .sum();
+        let mut bytes = Vec::with_capacity(primitives * INSTANCE_STRIDE as usize);
+        for stroke in &scene.strokes {
+            let rgb = if self.is_selected(&stroke.source) {
+                HIGHLIGHT_RGB
+            } else if stroke.style.aci7 {
+                contrast(self.background_rgba)
+            } else {
+                stroke.style.rgb
+            };
+            let color = [
+                rgb[0] as f32 / 255.0,
+                rgb[1] as f32 / 255.0,
+                rgb[2] as f32 / 255.0,
+                stroke.style.opacity,
+            ];
+            let (half_width, mode) = if stroke.style.sheet && scene.sheet_units_per_mm > 0.0 {
+                (
+                    (stroke.style.lineweight_mm * 0.5 * scene.sheet_units_per_mm) as f32,
+                    2.0,
+                )
+            } else if stroke.style.cosmetic {
+                (0.0, 1.0)
+            } else {
+                ((stroke.style.lineweight_mm * 0.5) as f32, 0.0)
+            };
+            if stroke.curves.is_empty() {
+                for pair in stroke.points.windows(2) {
+                    if !stroke.dot && (pair[1] - pair[0]).length_squared() <= 1e-18 {
+                        continue;
                     }
+                    push_segment(&mut bytes, pair[0], pair[1], color, half_width, mode);
+                }
+            } else {
+                for curve in &stroke.curves {
+                    push_curve(&mut bytes, curve, color, half_width, mode);
                 }
             }
-            let size = (bytes.len() as u64).max(INSTANCE_STRIDE);
-            if size > self.instance_capacity {
-                self.instances = device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("acadrust-strokes"),
-                    size,
-                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
-                self.instance_capacity = size;
-            }
-            if !bytes.is_empty() {
-                queue.write_buffer(&self.instances, 0, &bytes);
-            }
-            self.instance_count = (bytes.len() as u64 / INSTANCE_STRIDE) as u32;
-    
-    }
+        }
+        let size = (bytes.len() as u64).max(INSTANCE_STRIDE);
+        if size > self.instance_capacity {
+            self.instances = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("acadrust-strokes"),
+                size,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            self.instance_capacity = size;
+        }
+        if !bytes.is_empty() {
+            queue.write_buffer(&self.instances, 0, &bytes);
+        }
+        self.instance_count = (bytes.len() as u64 / INSTANCE_STRIDE) as u32;
+
+}
 
     /// Refresh only selection-dependent geometry. Raster image textures and
     /// picture vertex buffers are independent of selection and stay resident.

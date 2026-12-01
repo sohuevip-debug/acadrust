@@ -267,6 +267,19 @@ impl View {
         }
     }
 
+    /// Map a viewport pixel onto the plane through the view target that is
+    /// parallel to the screen. This is exact for plan-view (2D) measurements
+    /// and provides a clearly view-plane-based measurement in 3D.
+    pub fn screen_to_view_plane(&self, x: f64, y: f64, width_px: u32, height_px: u32) -> Vector3 {
+        let width = width_px.max(1) as f64;
+        let height = height_px.max(1) as f64;
+        let (right, up, _) = self.basis();
+        let world_per_pixel = self.height.max(1e-9) / height;
+        self.target
+            + right * ((x - width * 0.5) * world_per_pixel)
+            + up * ((height * 0.5 - y) * world_per_pixel)
+    }
+
     /// Frame `scene` on the current direction and twist.
     pub fn frame(&mut self, scene: &Scene, width_px: u32, height_px: u32) {
         let Some((min, max)) = scene.bounds_min_max() else {

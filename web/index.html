@@ -566,11 +566,19 @@
       });
 
       layoutInput.addEventListener("change", () => {
-        measureAnnotations=[]; measurePoints=[]; drawMeasurements();
+        cancelPendingCameraInput();
+        measuring = null;
+        measureAnnotations = [];
+        measurePoints = [];
+        measureButton.classList.remove("active");
+        measureAreaButton.classList.remove("active");
+        canvas.style.cursor = "default";
+        drawMeasurements();
         const name = layoutInput.value;
-        setStatus(`Switching to ${name}...`);
+        setStatus(`正在切换到布局 ${name}…`);
         if (withViewer((active) => active.set_layout(name))) {
-            if (drawing) setStatus(`${drawing.name} on ${name}`);
+          refreshProperties();
+          if (drawing) setStatus(`${drawing.name} · ${name}`);
         }
       });
       addEventListener("keydown", (event) => {

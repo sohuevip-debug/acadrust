@@ -356,10 +356,14 @@ impl Viewer {
         ]).collect()
     }
 
-    /// Register a font resource fetched automatically by the web viewer.
-    pub fn add_font_resource(&mut self, name: String, bytes: Vec<u8>) {
+    /// Register a font resource and its catalog-provided character encoding.
+    pub fn add_font_resource(&mut self, name: String, bytes: Vec<u8>, encoding: String) {
         self.options.font_files.retain(|(existing, _)| !existing.eq_ignore_ascii_case(&name));
-        self.options.font_files.push((name, bytes));
+        self.options.font_encodings.retain(|(existing, _)| !existing.eq_ignore_ascii_case(&name));
+        self.options.font_files.push((name.clone(), bytes));
+        if !encoding.is_empty() {
+            self.options.font_encodings.push((name, encoding));
+        }
     }
 
     /// Recompile once after all automatic font resources have been registered.

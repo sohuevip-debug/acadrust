@@ -542,28 +542,28 @@ fn curve_may_hit_screen(
     y: f64,
     tolerance: f64,
 ) -> bool {
-    let points: Vec<Vector3> = match curve {
-        Curve::Line { start, end } => vec![*start, *end],
-        Curve::Elliptic { center, u, v, .. } => vec![
+    let (points, count) = match curve {
+        Curve::Line { start, end } => ([*start, *end, *end, *end], 2),
+        Curve::Elliptic { center, u, v, .. } => ([
             *center + *u + *v,
             *center + *u - *v,
             *center - *u + *v,
             *center - *u - *v,
-        ],
+        ], 4),
         Curve::Cubic { p0, p1, p2, p3, weights } => {
             // Positive rational weights keep the curve inside its control hull.
             // For other weights, skip the broad phase rather than risk a false miss.
             if weights.iter().any(|weight| !weight.is_finite() || *weight <= 0.0) {
                 return true;
             }
-            vec![*p0, *p1, *p2, *p3]
+            ([*p0, *p1, *p2, *p3], 4)
         }
     };
     let mut min_x = f64::INFINITY;
     let mut min_y = f64::INFINITY;
     let mut max_x = f64::NEG_INFINITY;
     let mut max_y = f64::NEG_INFINITY;
-    for point in points {
+    for point in points.into_iter().take(count) {
         let projected = view.project(point, viewport_px.0, viewport_px.1);
         min_x = min_x.min(projected.x);
         min_y = min_y.min(projected.y);

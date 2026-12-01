@@ -11,7 +11,7 @@
  */
 
 const DEFAULT_SHX_FONTS = ["simplex.shx", "gbcbig.shx", "hztxt.shx", "hztxt2.shx"];
-const FONT_EXTENSIONS = /\.(shx|shp|ttf|ttc|otf)$/i;
+const FONT_EXTENSIONS = /\.(shx|shp|ttf|ttc|otf|woff|woff2)$/i;
 
 function basename(value) {
   return String(value || "")
@@ -74,7 +74,7 @@ export class CadFontLoader {
             const supportedType = ["shx", "mesh", "ttf", "truetype"].includes(
               String(item.type || "").toLowerCase()
             );
-            const supportedExtension = ["shx", "shp", "ttf", "ttc", "otf"].includes(extension);
+            const supportedExtension = ["shx", "shp", "ttf", "ttc", "otf", "woff", "woff2"].includes(extension);
             if (!supportedType && !supportedExtension) continue;
             for (const alias of [item.file, ...(Array.isArray(item.name) ? item.name : [])]) {
               const key = fontKey(alias);

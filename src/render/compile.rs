@@ -1979,21 +1979,39 @@ impl Compiler<'_> {
                 }
             }
         }
-        if !style.big_font_file.is_empty() {
-            let fallback = self.font_data("simplex.shx")
+        // Every SHX style gets the same deterministic split: its primary
+        // face handles Western glyphs, while a Big Font handles encoded CJK.
+        // If the drawing names a Big Font, prefer that exact resource; otherwise
+        // use the standard GBK Big Font supplied by cad-data.
+        let big_name = if style.big_font_file.is_empty() {
+            "gbcbig.shx"
+        } else {
+            style.big_font_file.as_str()
+        };
+        if big_shape.is_none() {
+            big_shape = self.font_data(big_name)
+                .and_then(super::shx::ShapeFont::load_bytes);
+            if big_shape.is_none() {
+                if let Some(path) = find_font_file(self.font_dirs, big_name, &["shp", "shx", ""]) {
+                    big_shape = super::shx::ShapeFont::load(&path);
+                }
+            }
+        }
+        if let Some(primary) = primary_shape {
+            let western_fallback = self.font_data("simplex.shx")
                 .and_then(super::shx::ShapeFont::load_bytes)
                 .unwrap_or_else(super::stroke_font::font);
-            let primary = primary_shape.unwrap_or_else(|| fallback.clone());
-            let encoding = resolve_big_font_encoding(&style.big_font_file, self.font_encodings);
+            let encoding = if style.big_font_file.is_empty() {
+                encoding_rs::GBK
+            } else {
+                resolve_big_font_encoding(&style.big_font_file, self.font_encodings)
+            };
             return Some(FaceFont::ShapeWithBig {
                 primary,
                 big: big_shape,
-                fallback,
+                fallback: western_fallback,
                 encoding,
             });
-        }
-        if let Some(font) = primary_shape {
-            return Some(FaceFont::Shape(font));
         }
         let mut names = Vec::new();
         if !style.true_type_font.is_empty() {

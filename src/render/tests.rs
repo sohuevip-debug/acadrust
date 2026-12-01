@@ -280,6 +280,24 @@ fn screen_projection_centers_the_target() {
 }
 
 #[test]
+fn screen_to_view_plane_inverts_projection_in_plan_and_oblique_views() {
+    for direction in [Vector3::UNIT_Z, Vector3::new(1.0, -1.0, 1.0)] {
+        let view = View {
+            target: Vector3::new(12.0, -7.0, 4.0),
+            height: 80.0,
+            direction,
+            twist: 0.23,
+            ..View::default()
+        };
+        let point = view.screen_to_view_plane(137.0, 62.0, 400, 200);
+        let projected = view.project(point, 400, 200);
+        assert!((projected.x - 137.0).abs() < 1e-9);
+        assert!((projected.y - 62.0).abs() < 1e-9);
+        assert!(projected.depth.abs() < 1e-9);
+    }
+}
+
+#[test]
 fn pick_screen_hits_a_stroke_and_misses_empty_space() {
     let mut doc = doc();
     let handle = doc

@@ -24,6 +24,8 @@
       #properties { right: 16px; }
       #assembly { left: 16px; display: none !important; }
       #toggle-assembly, #assembly { display: none !important; }
+      #layer-search { width: 100%; max-width: none; margin: 4px 0 8px; padding: 8px 10px; border: 1px solid #dfe5e8; border-radius: 8px; background: #fff; font-size: 13px; }
+      .panel-hint { margin: 0 0 6px; color: #84929a; font-size: 11px; }
       .assembly-node { display: block; width: 100%; padding: 7px 6px; border: 0; border-bottom: 1px solid #edf0f2; background: transparent; text-align: left; color: #465965; font-size: 12px; }
       .assembly-children { margin: 0; padding: 0 0 0 12px; list-style: none; }
       .assembly-row { display: flex; align-items: center; gap: 4px; min-height: 30px; }
@@ -59,7 +61,7 @@
     <span id="status">打开 DWG / DXF 图纸开始浏览</span>
     <canvas id="canvas" width="1600" height="1000"></canvas>
     <canvas id="measure-overlay" width="1600" height="1000" aria-hidden="true"></canvas>
-    <aside id="layers" class="side-panel"><h2>图层</h2><div id="layer-list">加载图纸后显示图层</div></aside>
+    <aside id="layers" class="side-panel"><h2>图层</h2><input id="layer-search" type="search" placeholder="搜索图层名称" aria-label="搜索图层名称"><div id="layer-count" class="panel-hint"></div><div id="layer-list">加载图纸后显示图层</div></aside>
     <aside id="properties" class="side-panel"><h2>实体属性</h2><div id="property-list">选择实体后显示属性</div></aside>
     <div id="view-options">
       <label>视觉样式<select id="visual-style" disabled>
@@ -104,6 +106,8 @@
       const rotateRight = document.querySelector("#rotate-right");
       const status = document.querySelector("#status");
       const layerList = document.querySelector("#layer-list");
+      const layerSearch = document.querySelector("#layer-search");
+      const layerCount = document.querySelector("#layer-count");
       const propertyList = document.querySelector("#property-list");
       const navCanvas = document.querySelector("#viewcube canvas");
       const openDrawingButton = document.querySelector("#open-drawing");
@@ -305,7 +309,11 @@
         const frozen = viewer.layer_frozen();
         const locked = viewer.layer_locked();
         const fragment = document.createDocumentFragment();
+        const query = layerSearch.value.trim().toLocaleLowerCase();
+        let shown = 0;
         names.forEach((name, index) => {
+          if (query && !name.toLocaleLowerCase().includes(query)) return;
+          shown += 1;
           const row = document.createElement("div");
           row.className = "layer-row";
           const title = document.createElement("span");
@@ -346,7 +354,9 @@
           fragment.append(row);
         });
         layerList.replaceChildren(fragment);
+        layerCount.textContent = query ? `显示 ${shown} / 共 ${names.length} 个图层` : `共 ${names.length} 个图层`;
         if (names.length === 0) layerList.textContent = "图纸没有图层记录";
+        else if (shown === 0) layerList.textContent = "没有匹配的图层";
       };
       const setControlsEnabled = (enabled) => {
         styleInput.disabled = !enabled;
@@ -704,6 +714,7 @@
         if (!viewer) return;
         if (withViewer((active) => active.clear_selection())) { refreshProperties(); setStatus("Selection cleared"); }
       });
+      layerSearch.addEventListener("input", refreshLayers);
       openDrawingButton.addEventListener("click", () => fileInput.click());
       measureButton.addEventListener("click",()=>{measuring=measuring==="distance"?null:"distance";measurePoints=[];measureButton.classList.toggle("active",measuring==="distance");measureAreaButton.classList.toggle("active",measuring==="area");canvas.style.cursor=measuring?"crosshair":"default";drawMeasurements();setStatus(measuring?"距离测量：依次点击两个点，按 Esc 退出":"已退出测量");});
       measureAreaButton.addEventListener("click",()=>{measuring=measuring==="area"?null:"area";measurePoints=[];measureButton.classList.toggle("active",measuring==="distance");measureAreaButton.classList.toggle("active",measuring==="area");canvas.style.cursor=measuring?"crosshair":"default";drawMeasurements();setStatus(measuring?"面积测量：依次点击多边形顶点，按 Enter 完成，Esc 退出":"已退出测量");});

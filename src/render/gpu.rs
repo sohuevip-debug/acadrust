@@ -488,6 +488,11 @@ impl Renderer {
         self.msaa = Some(texture);
     }
 
+    /// Number of prepared GPU primitives, for browser diagnostics.
+    pub fn primitive_counts(&self) -> (u32, u32, u32) {
+        (self.instance_count, self.fill_count, self.surface_count)
+    }
+
     /// Upload strokes. The camera is not part of the upload.
     pub fn prepare(
         &mut self,

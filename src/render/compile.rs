@@ -263,14 +263,13 @@ impl FaceFont {
     /// primary SHX so measurement and visible placement use the same metrics.
     fn glyph_advance(&self, ch: char) -> f64 {
         match self {
-            Self::Shape(font) => font.glyph_for_char(ch).1,
+            Self::Shape(font) => {
+                let number = font.western_glyph_number(ch).unwrap_or(b'?' as u16);
+                font.glyph(number).1
+            }
             Self::ShapeWithBig { primary, big_fonts, fallback } => {
-                if ch.is_ascii() {
-                    return if primary.contains_number(ch as u16) {
-                        primary.glyph_for_char(ch).1
-                    } else {
-                        fallback.glyph_for_char(ch).1 * primary.above() / fallback.above()
-                    };
+                if let Some(number) = primary.western_glyph_number(ch) {
+                    return primary.glyph(number).1;
                 }
                 let character = ch.to_string();
                 for (font, encoding) in big_fonts {
@@ -1748,6 +1747,13 @@ impl Compiler<'_> {
         };
         let mut style = resolve_style(self.doc, entity.common(), frame, &self.visual, self.sheet);
         apply_face_color(&mut style.rgb, self.visual.face_color);
+        // SHX is vector geometry, but a zero-width cosmetic hairline resolves
+        // to exactly one device pixel. At fractional zoom that single-pixel
+        // coverage looks washed out. Give text a small physical stroke floor
+        // (1.2 px at the default 8 px/mm model lineweight scale) while
+        // respecting any heavier lineweight already assigned to the entity.
+        style.lineweight_mm = style.lineweight_mm.max(0.15);
+        style.cosmetic = false;
         for chain in chains {
             self.emit_plain(
                 &world(anchor_transform, chain),

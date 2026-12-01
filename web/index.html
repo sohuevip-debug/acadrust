@@ -74,6 +74,8 @@
       <button class="tool-button" id="toggle-assembly" type="button" title="装配结构（暂不启用）" hidden><span class="tool-icon">▤</span><span>结构</span></button>
       <button class="tool-button" id="measure" type="button" disabled title="依次点击两个点测量距离"><span class="tool-icon">⌁</span><span>距离</span></button>
       <button class="tool-button" id="measure-area" type="button" disabled title="依次点击多边形顶点，按 Enter 完成面积测量"><span class="tool-icon">▱</span><span>面积</span></button>
+      <button class="tool-button" id="zoom-in" type="button" disabled title="放大"><span class="tool-icon">＋</span><span>放大</span></button>
+      <button class="tool-button" id="zoom-out" type="button" disabled title="缩小"><span class="tool-icon">－</span><span>缩小</span></button>
       <button class="tool-button" id="fit" type="button" disabled title="全图显示"><span class="tool-icon">⛶</span><span>全图</span></button>
       <button class="tool-button" id="rotate-left" type="button" disabled title="向左旋转"><span class="tool-icon">↶</span><span>左旋</span></button>
       <button class="tool-button" id="rotate-right" type="button" disabled title="向右旋转"><span class="tool-icon">↷</span><span>右旋</span></button>
@@ -100,6 +102,8 @@
       const styleInput = document.querySelector("#visual-style");
       const layoutInput = document.querySelector("#layout");
       const fitButton = document.querySelector("#fit");
+      const zoomInButton = document.querySelector("#zoom-in");
+      const zoomOutButton = document.querySelector("#zoom-out");
       const measureButton = document.querySelector("#measure");
       const measureAreaButton = document.querySelector("#measure-area");
       const rotateLeft = document.querySelector("#rotate-left");
@@ -362,6 +366,8 @@
         styleInput.disabled = !enabled;
         layoutInput.disabled = !enabled || layoutInput.options.length < 2;
         fitButton.disabled = !enabled;
+        zoomInButton.disabled = !enabled;
+        zoomOutButton.disabled = !enabled;
         measureButton.disabled = !enabled;
         measureAreaButton.disabled = !enabled;
         if (!enabled) { measuring = null; measurePoints = []; measureAnnotations = []; measureButton.classList.remove("active"); measureAreaButton.classList.remove("active"); drawMeasurements(); }
@@ -722,6 +728,8 @@
       document.querySelector("#toggle-layers").addEventListener("click", () => { layersPanel.classList.toggle("open"); propertiesPanel.classList.remove("open"); assemblyPanel.classList.remove("open"); });
       document.querySelector("#toggle-properties").addEventListener("click", () => { propertiesPanel.classList.toggle("open"); layersPanel.classList.remove("open"); assemblyPanel.classList.remove("open"); });
       document.querySelector("#toggle-view-options").addEventListener("click", () => viewOptions.classList.toggle("open"));
+      zoomInButton.addEventListener("click", () => withViewer((active) => active.zoom_at(0.8, canvas.width / 2, canvas.height / 2)));
+      zoomOutButton.addEventListener("click", () => withViewer((active) => active.zoom_at(1.25, canvas.width / 2, canvas.height / 2)));
       fitButton.addEventListener("click", () => { stopGizmoAnim(); measureAnnotations=[]; measurePoints=[]; drawMeasurements(); withViewer((active) => active.fit()); drawGizmo(); });
       rotateLeft.addEventListener("click", () => { stopGizmoAnim(); measureAnnotations=[]; measurePoints=[]; drawMeasurements(); withViewer((active) => active.roll(-Math.PI / 12)); drawGizmo(); });
       rotateRight.addEventListener("click", () => { stopGizmoAnim(); measureAnnotations=[]; measurePoints=[]; drawMeasurements(); withViewer((active) => active.roll(Math.PI / 12)); drawGizmo(); });

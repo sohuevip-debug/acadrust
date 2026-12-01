@@ -1,4 +1,4 @@
-//! Place SHX strokes for a single-line label.
+//! Place SHX strokes and TrueType outline contours for a single-line label.
 
 use crate::types::{Matrix3, Vector2, Vector3};
 

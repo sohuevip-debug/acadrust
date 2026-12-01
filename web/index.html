@@ -373,8 +373,8 @@
         for(let i=1;i+1<pts.length;i++){const a=pts[i].map((v,j)=>v-o[j]),b=pts[i+1].map((v,j)=>v-o[j]);c[0]+=a[1]*b[2]-a[2]*b[1];c[1]+=a[2]*b[0]-a[0]*b[2];c[2]+=a[0]*b[1]-a[1]*b[0];}
         const area=Math.hypot(c[0],c[1],c[2])/2,screen=measurePoints.map(p=>p.screen);
         const center=screen.reduce((sum,p)=>({x:sum.x+p.x/screen.length,y:sum.y+p.y/screen.length}),{x:0,y:0});
-        measureAnnotations.push({kind:"area",points:screen,label:"面积："+area.toFixed(4),labelPoint:center});
-        measurePoints=[];drawMeasurements();setStatus("面积："+area.toFixed(4)+" 平方图形单位");
+        measureAnnotations.push({kind:"area",points:screen,label:"视平面面积："+area.toFixed(4),labelPoint:center});
+        measurePoints=[];drawMeasurements();setStatus("视平面面积："+area.toFixed(4)+" 平方图形单位");
       };
       const canvasPoint = (event) => {
         const rect = canvas.getBoundingClientRect();

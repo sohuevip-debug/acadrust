@@ -359,6 +359,27 @@
         };
       };
 
+      let activeFileReader = null;
+      const readDrawingBytes = (file, serial) => new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        activeFileReader = reader;
+        reader.onprogress = (event) => {
+          if (serial !== loadSerial || !event.lengthComputable) return;
+          const percent = Math.round(event.loaded / event.total * 100);
+          setStatus(`正在读取图纸数据：${percent}%`);
+        };
+        reader.onerror = () => reject(reader.error || new Error("文件读取失败"));
+        reader.onabort = () => reject(new Error("文件读取已取消"));
+        reader.onload = () => {
+          if (serial !== loadSerial) return reject(new Error("已切换到其他图纸"));
+          resolve(new Uint8Array(reader.result));
+        };
+        reader.onloadend = () => {
+          if (activeFileReader === reader) activeFileReader = null;
+        };
+        reader.readAsArrayBuffer(file);
+      });
+
       const renderCurrent = async () => {
         if (!drawing) return;
         const serial = ++loadSerial;
@@ -368,8 +389,12 @@
         try {
           const extension = drawing.name.split(".").pop()?.toLowerCase();
           if (!["dwg", "dxf"].includes(extension)) throw new Error("目前仅支持 DWG / DXF 二维图纸");
-          const bytes = new Uint8Array(await drawing.arrayBuffer());
+          const bytes = await readDrawingBytes(drawing, serial);
+          if (serial !== loadSerial) return;
+          setStatus(`正在解析并绘制 ${drawing.name}…`);
           const nextViewer = await create_viewer_from_file(canvas, bytes, drawing.name);
+          if (serial !== loadSerial) return;
+          setStatus(`正在匹配 SHX 字体…`);
           const loadedFonts = await installAutomaticFonts(nextViewer);
           if (serial !== loadSerial) return;
           const layout = populateLayouts(nextViewer.layout_names(), preferredLayout);
@@ -657,6 +682,8 @@
           setStatus("目前仅支持 DWG / DXF 二维图纸");
           return;
         }
+        loadSerial++;
+        if (activeFileReader && activeFileReader.readyState === FileReader.LOADING) activeFileReader.abort();
         cancelPendingCameraInput();
         drawing = file;
         viewer = null;

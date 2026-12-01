@@ -1979,16 +1979,15 @@ impl Compiler<'_> {
                 }
             }
         }
-        // Every SHX style gets the same deterministic split: its primary
-        // face handles Western glyphs, while a Big Font handles encoded CJK.
-        // If the drawing names a Big Font, prefer that exact resource; otherwise
-        // use the standard GBK Big Font supplied by cad-data.
-        let big_name = if style.big_font_file.is_empty() {
-            "gbcbig.shx"
-        } else {
+        // A drawing-specific Big Font takes precedence. If it is missing,
+        // use the standard GBK Big Font from cad-data rather than simplex.
+        let configured_big = !style.big_font_file.is_empty();
+        let big_name = if configured_big {
             style.big_font_file.as_str()
+        } else {
+            "gbcbig.shx"
         };
-        if big_shape.is_none() {
+        if big_shape.is_none() && (configured_big || primary_shape.is_some()) {
             big_shape = self.font_data(big_name)
                 .and_then(super::shx::ShapeFont::load_bytes);
             if big_shape.is_none() {
@@ -1997,14 +1996,19 @@ impl Compiler<'_> {
                 }
             }
         }
-        if let Some(primary) = primary_shape {
+        // Keep TrueType styles on their TrueType path. For SHX styles (or a
+        // style that only names a Big Font), combine Western and CJK faces.
+        if !is_ttf_name(primary_name)
+            && (primary_shape.is_some() || big_shape.is_some() || configured_big)
+        {
             let western_fallback = self.font_data("simplex.shx")
                 .and_then(super::shx::ShapeFont::load_bytes)
                 .unwrap_or_else(super::stroke_font::font);
-            let encoding = if style.big_font_file.is_empty() {
-                encoding_rs::GBK
+            let primary = primary_shape.unwrap_or_else(|| western_fallback.clone());
+            let encoding = if configured_big {
+                resolve_big_font_encoding(big_name, self.font_encodings)
             } else {
-                resolve_big_font_encoding(&style.big_font_file, self.font_encodings)
+                encoding_rs::GBK
             };
             return Some(FaceFont::ShapeWithBig {
                 primary,
@@ -2012,6 +2016,9 @@ impl Compiler<'_> {
                 fallback: western_fallback,
                 encoding,
             });
+        }
+        if let Some(font) = primary_shape {
+            return Some(FaceFont::Shape(font));
         }
         let mut names = Vec::new();
         if !style.true_type_font.is_empty() {

@@ -1876,7 +1876,6 @@ impl Compiler<'_> {
     fn load_font(&mut self, style_name: &str) -> Option<FaceFont> {
         let doc = self.doc;
         let style = doc.text_styles.get(style_name);
-        let shape_file = style.is_some_and(|style| style.is_shape_file);
         if let Some(style) = style {
             if let Some(font) = self.load_style_font(style) {
                 return Some(font);

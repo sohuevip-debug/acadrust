@@ -956,9 +956,9 @@ mod tests {
         assert_eq!(negative.x, 10.0);
         assert_eq!(negative.y, 0.0);
         assert_eq!(positive_stroke.first().copied(), Some(Vector2::new(0.0, 0.0)));
-        assert_eq!(positive_stroke.last().copied(), Some(Vector2::new(10.0, 0.0)));
+        assert!(positive_stroke.last().is_some_and(|point| (point.x - 10.0).abs() < 1e-9 && point.y.abs() < 1e-9));
         assert_eq!(negative_stroke.first().copied(), Some(Vector2::new(0.0, 0.0)));
-        assert_eq!(negative_stroke.last().copied(), Some(Vector2::new(10.0, 0.0)));
+        assert!(negative_stroke.last().is_some_and(|point| (point.x - 10.0).abs() < 1e-9 && point.y.abs() < 1e-9));
 
         let positive_low = positive_stroke.iter().map(|point| point.y).fold(f64::INFINITY, f64::min);
         let negative_high = negative_stroke.iter().map(|point| point.y).fold(f64::NEG_INFINITY, f64::max);

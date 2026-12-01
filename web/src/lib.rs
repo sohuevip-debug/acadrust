@@ -322,6 +322,22 @@ impl Viewer {
         self.render()
     }
 
+    /// Convert a canvas pixel to a point on the current view plane.
+    /// In plan view this is a drawing XY coordinate; in 3D it is explicitly
+    /// a point on the plane parallel to the screen through the view target.
+    pub fn screen_to_view_plane(&self, x: f64, y: f64) -> Result<Vec<f64>, JsValue> {
+        if !x.is_finite() || !y.is_finite() {
+            return Err(js_error("measurement position must be finite"));
+        }
+        let point = self.view.screen_to_view_plane(
+            x,
+            y,
+            self.config.width,
+            self.config.height,
+        );
+        Ok(vec![point.x, point.y, point.z])
+    }
+
     /// Entity under a canvas-pixel position without selecting it. Returns the
     /// handle as AutoCAD prints it, for example `0x1F`.
     pub fn pick_at(&self, x: f64, y: f64, tolerance: f64) -> Result<Option<String>, JsValue> {

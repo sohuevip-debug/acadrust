@@ -314,6 +314,43 @@ impl Scene {
         any.then_some((min, max))
     }
 
+    /// Bounds of primitives belonging to an entity or any nested INSERT below it.
+    pub fn bounds_for_handle(&self, handle: Handle) -> Option<(Vector3, Vector3)> {
+        let mut min = Vector3::new(f64::INFINITY, f64::INFINITY, f64::INFINITY);
+        let mut max = Vector3::new(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+        let mut any = false;
+        let mut add = |point: Vector3| {
+            any = true;
+            include(&mut min, &mut max, point);
+        };
+        for stroke in &self.strokes {
+            if stroke.path != DrawPath::Infinite && stroke.source.selected_by(handle) {
+                for point in &stroke.points { add(*point); }
+            }
+        }
+        for fill in &self.fills {
+            if fill.source.selected_by(handle) {
+                for point in &fill.triangles { add(*point); }
+            }
+        }
+        for glyph in &self.glyphs {
+            if glyph.source.selected_by(handle) {
+                add(glyph.anchor);
+                let width = glyph.height * glyph.width_factor.abs()
+                    * glyph.text.chars().count().max(1) as f64 * 0.6;
+                add(glyph.anchor + glyph.axis_x * width);
+                add(glyph.anchor + glyph.axis_x * width + glyph.axis_y * glyph.height);
+                add(glyph.anchor + glyph.axis_y * glyph.height);
+            }
+        }
+        for picture in &self.pictures {
+            if picture.source.selected_by(handle) {
+                for point in &picture.triangles { add(*point); }
+            }
+        }
+        any.then_some((min, max))
+    }
+
     /// Kinds that contributed at least one fallback primitive.
     pub fn fallback_kinds(&self) -> Vec<&str> {
         let mut kinds: Vec<&str> = self

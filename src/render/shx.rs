@@ -73,7 +73,13 @@ impl ShapeFont {
         let Some(shape) = self.shapes.get(&number) else {
             return (Vec::new(), self.above() * 0.6);
         };
-        interpret(self, &shape.codes, 0)
+        let (strokes, pen_advance) = interpret(self, &shape.codes, 0);
+        // BigFont CJK cells are fixed-width. Its shared 0x8E/0x8F prologue
+        // and epilogue deliberately return the pen to the cell origin after
+        // drawing; using that final x as the text advance would make every
+        // Chinese character overlap. The font record carries the cell width.
+        let advance = self.bigfont.map(|metrics| metrics.width).unwrap_or(pen_advance);
+        (strokes, advance)
     }
 
     pub(crate) fn glyph_for_char(&self, ch: char) -> (Vec<Vec<Vector2>>, f64) {
@@ -665,6 +671,7 @@ mod tests {
         assert!(!strokes.is_empty(), "gbcbig glyph bytecode should produce vector strokes");
         assert!(strokes.iter().all(|stroke| stroke.len() >= 2));
         assert!(advance.is_finite());
+        assert!((advance - 64.0).abs() < 1e-6, "BigFont cells advance by the font-record width");
         assert_eq!(content_start + 6 + 32, info_offset);
     }
 

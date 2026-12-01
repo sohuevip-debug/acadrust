@@ -201,7 +201,7 @@ impl Renderer {
                     }],
                 });
             // Group 1 is unused by the surface shader but keeps the storage
-            // buffer at a distinct group from the glyph atlas sampled elsewhere.
+            // buffer at a distinct group from the image texture sampled elsewhere.
             let empty_layout =
                 device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                     label: Some("acadrust-empty"),
@@ -314,7 +314,7 @@ impl Renderer {
             mapped_at_creation: false,
         });
         let image_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("acadrust-atlas"),
+            label: Some("acadrust-image-texture"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
@@ -373,7 +373,7 @@ impl Renderer {
             cache: None,
         });
         let image_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("acadrust-atlas"),
+            label: Some("acadrust-image-texture"),
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()

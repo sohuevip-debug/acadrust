@@ -1891,11 +1891,15 @@ impl Compiler<'_> {
                 }
             }
         }
-        if shape_file {
-            None
-        } else {
-            Some(FaceFont::Shape(super::stroke_font::font()))
+        // Missing drawing fonts must not make text disappear. Prefer a
+        // configured simplex SHX when available; otherwise use the built-in
+        // single-stroke fallback.
+        if let Some(path) = find_font_file(self.font_dirs, "simplex.shx", &["shx", "shp"]) {
+            if let Some(font) = super::shx::ShapeFont::load(&path) {
+                return Some(FaceFont::Shape(font));
+            }
         }
+        Some(FaceFont::Shape(super::stroke_font::font()))
     }
 
     fn load_style_font(&self, style: &crate::tables::TextStyle) -> Option<FaceFont> {

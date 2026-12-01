@@ -369,8 +369,8 @@ fn table_border_lines(
         let tangent = (end - start).normalize();
         let offset = normal.normalize().cross(&tangent).normalize()
             * (border.double_spacing * 0.5);
+        let mut first = line_entity(start + offset, end + offset, 0.0, normal, common);
         let mut second = line_entity(start - offset, end - offset, 0.0, normal, common);
-        let mut first = line;
         for candidate in [&mut first, &mut second] {
             if let EntityType::Line(entity) = candidate {
                 if border.override_flags.contains(BorderPropertyFlags::COLOR) {

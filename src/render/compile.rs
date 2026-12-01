@@ -2086,7 +2086,8 @@ impl Compiler<'_> {
                             fallback.glyph_for_char(ch).1 * primary.above() / fallback.above()
                         };
                     }
-                    let bytes = encoding.encode(&ch.to_string()).0;
+                    let character = ch.to_string();
+                    let bytes = encoding.encode(&character).0;
                     if bytes.len() == 2 {
                         let number = u16::from_be_bytes([bytes[0], bytes[1]]);
                         if let Some(glyph) = big.as_ref().filter(|font| font.contains_number(number)) {
@@ -3686,7 +3687,8 @@ impl Compiler<'_> {
                 ),
                 FaceFont::ShapeWithBig { primary, big, fallback, encoding } => (
                     data.text.chars().map(|ch| {
-                        let bytes = encoding.encode(&ch.to_string()).0;
+                        let character = ch.to_string();
+                    let bytes = encoding.encode(&character).0;
                         if bytes.len() == 2 {
                             let number = u16::from_be_bytes([bytes[0], bytes[1]]);
                             if let Some(glyph) = big.as_ref().filter(|font| font.contains_number(number)) {

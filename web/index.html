@@ -151,7 +151,7 @@
               if (!response.ok) return null;
               return { entry, bytes: new Uint8Array(await response.arrayBuffer()) };
             } catch (error) {
-              console.warn(`Unable to load SHX font \${entry.file}`, error);
+              console.warn(`Unable to load SHX font ${entry.file}`, error);
               return null;
             }
           }));

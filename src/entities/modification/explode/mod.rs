@@ -318,6 +318,52 @@ fn explode_wipeout(wipeout: &Wipeout) -> Vec<EntityType> {
     result
 }
 
+
+/// Build a table edge using the first style in the cell -> row -> column ->
+/// table cascade that actually stores this edge. Border overrides remain
+/// independent: unspecified color/weight/visibility inherit the table entity.
+fn table_border_lines(
+    start: Vector3,
+    end: Vector3,
+    normal: Vector3,
+    common: &EntityCommon,
+    styles: &[Option<&CellStyle>; 4],
+    edge: CellEdgeFlags,
+) -> Vec<EntityType> {
+    let border = styles.iter().flatten().find_map(|style| {
+        if style.applied_border_edges.contains(edge) {
+            Some(match edge {
+                CellEdgeFlags::TOP => &style.top_border,
+                CellEdgeFlags::RIGHT => &style.right_border,
+                CellEdgeFlags::BOTTOM => &style.bottom_border,
+                CellEdgeFlags::LEFT => &style.left_border,
+                _ => return None,
+            })
+        } else {
+            None
+        }
+    });
+    let Some(border) = border else {
+        return vec![line_entity(start, end, 0.0, normal, common)];
+    };
+    if border.override_flags.contains(BorderPropertyFlags::INVISIBILITY) && border.invisible {
+        return Vec::new();
+    }
+    let mut line = line_entity(start, end, 0.0, normal, common);
+    if let EntityType::Line(ref mut entity) = line {
+        if border.override_flags.contains(BorderPropertyFlags::COLOR) {
+            entity.common.color = border.color;
+        }
+        if border.override_flags.contains(BorderPropertyFlags::LINE_WEIGHT) {
+            entity.common.line_weight = border.line_weight;
+        }
+        if border.override_flags.contains(BorderPropertyFlags::LINE_TYPE) {
+            entity.common.linetype_handle = border.line_type_handle;
+        }
+    }
+    vec![line]
+}
+
 fn explode_table(table: &Table) -> Vec<EntityType> {
     if table.rows.is_empty() || table.columns.is_empty() {
         return Vec::new();
@@ -396,49 +442,78 @@ fn explode_table(table: &Table) -> Vec<EntityType> {
         }
     }
 
-    // Draw grid edges as individual cell segments. A merged range suppresses
-    // only the internal edges it actually covers; the former title-row
-    // heuristic incorrectly treated any non-empty first row as a merged row.
+    // Draw each shared edge once, applying the owning cell's border
+    // overrides. Merged cells suppress only their covered internal edges.
     for boundary in 0..x.len() {
-        for row in 0..table.rows.len() {
+        for row_index in 0..table.rows.len() {
             let inside_merge = boundary > 0
                 && boundary < table.columns.len()
                 && merged.iter().any(|range| {
-                    row >= range.top_row
-                        && row <= range.bottom_row
+                    row_index >= range.top_row
+                        && row_index <= range.bottom_row
                         && range.left_col < boundary
                         && range.right_col >= boundary
                 });
-            if !inside_merge {
-                result.push(line_entity(
-                    point(x[boundary], y[row]),
-                    point(x[boundary], y[row + 1]),
-                    0.0,
-                    normal,
-                    &table.common,
-                ));
-            }
+            if inside_merge { continue; }
+            let (column_index, edge) = if boundary == 0 {
+                (0, CellEdgeFlags::LEFT)
+            } else if boundary == table.columns.len() {
+                (boundary - 1, CellEdgeFlags::RIGHT)
+            } else {
+                (boundary - 1, CellEdgeFlags::RIGHT)
+            };
+            let row = &table.rows[row_index];
+            let cell = row.cells.get(column_index);
+            let style_chain = [
+                cell.and_then(|cell| cell.style.as_ref()),
+                row.style.as_ref(),
+                table.columns.get(column_index).and_then(|column| column.style.as_ref()),
+                table.base_style.as_ref(),
+            ];
+            result.extend(table_border_lines(
+                point(x[boundary], y[row_index]),
+                point(x[boundary], y[row_index + 1]),
+                normal,
+                &table.common,
+                &style_chain,
+                edge,
+            ));
         }
     }
     for boundary in 0..y.len() {
-        for column in 0..table.columns.len() {
+        for column_index in 0..table.columns.len() {
             let inside_merge = boundary > 0
                 && boundary < table.rows.len()
                 && merged.iter().any(|range| {
-                    column >= range.left_col
-                        && column <= range.right_col
+                    column_index >= range.left_col
+                        && column_index <= range.right_col
                         && range.top_row < boundary
                         && range.bottom_row >= boundary
                 });
-            if !inside_merge {
-                result.push(line_entity(
-                    point(x[column], y[boundary]),
-                    point(x[column + 1], y[boundary]),
-                    0.0,
-                    normal,
-                    &table.common,
-                ));
-            }
+            if inside_merge { continue; }
+            let (row_index, edge) = if boundary == 0 {
+                (0, CellEdgeFlags::BOTTOM)
+            } else if boundary == table.rows.len() {
+                (boundary - 1, CellEdgeFlags::TOP)
+            } else {
+                (boundary - 1, CellEdgeFlags::TOP)
+            };
+            let row = &table.rows[row_index];
+            let cell = row.cells.get(column_index);
+            let style_chain = [
+                cell.and_then(|cell| cell.style.as_ref()),
+                row.style.as_ref(),
+                table.columns.get(column_index).and_then(|column| column.style.as_ref()),
+                table.base_style.as_ref(),
+            ];
+            result.extend(table_border_lines(
+                point(x[column_index], y[boundary]),
+                point(x[column_index + 1], y[boundary]),
+                normal,
+                &table.common,
+                &style_chain,
+                edge,
+            ));
         }
     }
 

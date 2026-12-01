@@ -396,17 +396,22 @@ impl Scene {
                 );
             } else {
                 for curve in &stroke.curves {
-                    let samples = super::curves::sample_curve(curve, 32);
-                    pick_segments(
-                        &mut best,
-                        &stroke.source,
-                        samples.windows(2).map(|pair| (pair[0], pair[1])),
-                        view,
-                        (width, height),
-                        x,
-                        y,
-                        tolerance,
-                    );
+                    let mut previous = None;
+                    super::curves::for_each_curve_sample(curve, 32, |point| {
+                        if let Some(start) = previous {
+                            pick_segments(
+                                &mut best,
+                                &stroke.source,
+                                std::iter::once((start, point)),
+                                view,
+                                (width, height),
+                                x,
+                                y,
+                                tolerance,
+                            );
+                        }
+                        previous = Some(point);
+                    });
                 }
             }
         }

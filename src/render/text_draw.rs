@@ -275,7 +275,7 @@ mod big_font_tests {
     }
 
     #[test]
-    fn missing_chinese_big_font_glyph_is_not_replaced_with_question_mark() {
+    fn missing_chinese_big_font_glyph_uses_visible_vector_question_mark() {
         let primary = shape_font(r#"*0,4,PRIMARY
 6,2,0,0
 "#);
@@ -293,6 +293,6 @@ mod big_font_tests {
             encoding_rs::GBK,
             &label("中"),
         );
-        assert!(strokes.is_empty(), "missing Chinese glyph must not become '?'");
+        assert!(!strokes.is_empty(), "missing Chinese glyph should remain visible as SHX '?' strokes");
     }
 }

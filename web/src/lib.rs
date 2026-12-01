@@ -344,6 +344,53 @@ impl Viewer {
         Ok(handle.map(|handle| handle.to_string()))
     }
 
+    /// Text style font references: style name, primary font, big font,
+    /// TrueType face, and whether the style is a shape file.
+    pub fn text_style_info(&self) -> Vec<String> {
+        self.document.text_styles.iter().flat_map(|style| [
+            style.name.clone(),
+            style.font_file.clone(),
+            style.big_font_file.clone(),
+            style.true_type_font.clone(),
+            style.is_shape_file.to_string(),
+        ]).collect()
+    }
+
+    /// Font file names that the scene compiler could not resolve.
+    pub fn missing_fonts(&self) -> Vec<String> {
+        self.scene.missing_fonts.clone()
+    }
+
+    /// Load or replace an in-memory SHX, SHP, TTF, TTC, or OTF font and
+    /// recompile the current drawing so matching text styles use it.
+    pub fn load_font_file(&mut self, name: String, bytes: Vec<u8>) -> Result<(), JsValue> {
+        let name = name.trim().to_string();
+        if name.is_empty() || bytes.is_empty() {
+            return Err(js_error("font file name and contents must not be empty"));
+        }
+        let key = std::path::Path::new(&name)
+            .file_name()
+            .map(|value| value.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_else(|| name.to_ascii_lowercase());
+        self.options.font_files.retain(|(existing, _)| {
+            let existing_key = std::path::Path::new(existing)
+                .file_name()
+                .map(|value| value.to_string_lossy().to_ascii_lowercase())
+                .unwrap_or_else(|| existing.to_ascii_lowercase());
+            existing_key != key
+        });
+        self.options.font_files.push((name, bytes));
+        self.scene = compile(&self.document, &self.options);
+        self.renderer.prepare(
+            &self.device,
+            &self.queue,
+            &self.scene,
+            &self.view,
+            (self.config.width, self.config.height),
+        );
+        self.render()
+    }
+
     /// Basic properties for a selected entity, as alternating label/value strings.
     /// Block contents are reported through the selectable outer INSERT handle.
     pub fn entity_info(&self, handle_text: String) -> Result<Vec<String>, JsValue> {

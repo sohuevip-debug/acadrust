@@ -2135,7 +2135,7 @@ impl Compiler<'_> {
             let mut chunk_start = row_start + y_axis * line_y + x_axis * cursor;
             let mut chunk_advance = 0.0;
             for ch in text.value.chars() {
-                if ch == '\\n' {
+                if ch == '\n' {
                     if !chunk.is_empty() {
                         let mut piece = text.clone();
                         piece.value = std::mem::take(&mut chunk);

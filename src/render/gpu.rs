@@ -92,6 +92,7 @@ pub struct Renderer {
     surface_capacity: u64,
     surface_count: u32,
     picture_pipeline: wgpu::RenderPipeline,
+    image_layout: wgpu::BindGroupLayout,
     pictures: Vec<PreparedPicture>,
     atlas: wgpu::Texture,
     atlas_view: wgpu::TextureView,
@@ -336,6 +337,12 @@ impl Renderer {
                 },
             ],
         });
+        let picture_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("acadrust-pictures"),
+                bind_group_layouts: &[Some(&layout), Some(&image_layout)],
+                immediate_size: 0,
+            });
         let picture_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("acadrust-pictures"),
             layout: Some(&picture_pipeline_layout),
@@ -396,6 +403,7 @@ impl Renderer {
             surface_capacity: SURFACE_STRIDE,
             surface_count: 0,
             picture_pipeline,
+            image_layout,
             pictures: Vec::new(),
             atlas,
             atlas_view,

@@ -70,10 +70,18 @@ impl ShapeFont {
     }
 
     pub(crate) fn glyph(&self, number: u16) -> (Vec<Vec<Vector2>>, f64) {
+        self.glyph_with_orientation(number, false)
+    }
+
+    pub(crate) fn glyph_with_orientation(
+        &self,
+        number: u16,
+        vertical_text: bool,
+    ) -> (Vec<Vec<Vector2>>, f64) {
         let Some(shape) = self.shapes.get(&number) else {
             return (Vec::new(), self.above() * 0.6);
         };
-        let (strokes, pen_advance) = interpret(self, &shape.codes, 0);
+        let (strokes, pen_advance) = interpret(self, &shape.codes, 0, vertical_text);
         // BigFont CJK cells are fixed-width. Its shared 0x8E/0x8F prologue
         // and epilogue deliberately return the pen to the cell origin after
         // drawing; using that final x as the text advance would make every
@@ -291,7 +299,7 @@ fn parse_bigfont_metrics(codes: &[i16]) -> Option<BigFontMetrics> {
     Some(BigFontMetrics { height, width, base_up, base_down, extended, vertical, vertical_dual })
 }
 
-fn interpret(font: &ShapeFont, codes: &[i16], depth: u32) -> (Vec<Vec<Vector2>>, f64) {
+fn interpret(font: &ShapeFont, codes: &[i16], depth: u32, vertical_text: bool) -> (Vec<Vec<Vector2>>, f64) {
     let mut pen = Pen {
         x: 0.0,
         y: 0.0,
@@ -301,7 +309,7 @@ fn interpret(font: &ShapeFont, codes: &[i16], depth: u32) -> (Vec<Vec<Vector2>>,
     let mut stack = Vec::new();
     let mut strokes = Vec::new();
     let mut current = Vec::new();
-    interpret_into(font, codes, depth, &mut pen, &mut stack, &mut strokes, &mut current);
+    interpret_into(font, codes, depth, vertical_text, &mut pen, &mut stack, &mut strokes, &mut current);
     finish(&mut current, &mut strokes);
     (strokes, pen.x)
 }
@@ -314,6 +322,7 @@ fn interpret_into(
     font: &ShapeFont,
     codes: &[i16],
     depth: u32,
+    vertical_text: bool,
     pen: &mut Pen,
     stack: &mut Vec<(f64, f64)>,
     strokes: &mut Vec<Vec<Vector2>>,
@@ -365,7 +374,7 @@ fn interpret_into(
                     let height = next(codes, &mut index) as u8 as f64 * pen.scale;
                     let number = u16::from_le_bytes([lo, hi]);
                     if let Some(shape) = font.shapes.get(&number) {
-                        let (nested, _nested_advance) = interpret(font, &shape.codes, depth + 1);
+                        let (nested, _nested_advance) = interpret(font, &shape.codes, depth + 1, vertical_text);
                         let origin_x = pen.x;
                         let origin_y = pen.y;
                         let mut bounds = (
@@ -397,7 +406,7 @@ fn interpret_into(
                 } else if let Some(shape) = font.shapes.get(&(first as u16)) {
                     // One-byte BigFont references (notably 0x8E and 0x8F)
                     // and ordinary SHX subshapes execute in the same state.
-                    interpret_into(font, &shape.codes, depth + 1, pen, stack, strokes, current);
+                    interpret_into(font, &shape.codes, depth + 1, vertical_text, pen, stack, strokes, current);
                 }
             }
             8 => {
@@ -423,11 +432,13 @@ fn interpret_into(
             12 => draw_bulge_arc(pen, current, codes, &mut index),
             13 => draw_multiple_bulge_arcs(pen, current, codes, &mut index),
             14 => {
-                // The viewer currently lays text horizontally. SHX 0x0E
-                // means "process the next command only for vertical text";
-                // mode 2 merely says the BigFont supports both orientations.
-                // It does not mean this particular TEXT/MTEXT is vertical.
-                skip_command(codes, &mut index, font.bigfont);
+                // For BigFonts, 0x0E is active only when metadata mode is 2.
+                // In that mode it gates the following command on the actual
+                // text-style orientation, not merely on the font capability.
+                let honored = font.bigfont.map(|metrics| metrics.vertical_dual).unwrap_or(true);
+                if honored && !vertical_text {
+                    skip_command(codes, &mut index, font.bigfont);
+                }
             }
             code if code >= 16 => {
                 let length = ((code as u16) >> 4) as f64 * pen.scale;

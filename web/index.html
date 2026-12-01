@@ -26,6 +26,10 @@
       .block-row { padding: 9px 2px; border-bottom: 1px solid #edf0f2; }
       .block-name { font-weight: 600; overflow-wrap: anywhere; }
       .block-meta { margin-top: 3px; color: #82909a; font-size: 12px; }
+      .block-row[role="button"] { cursor: pointer; border-radius: 7px; outline-offset: 2px; }
+      .block-row[role="button"]:hover, .block-row[aria-expanded="true"] { background: #f2f6f8; }
+      .block-instances { padding: 3px 0 8px 12px; border-bottom: 1px solid #edf0f2; }
+      .block-instance { display: block; width: 100%; margin-top: 5px; text-align: left; font-size: 12px; }
       .side-panel h2 { margin: 0 0 12px; font-size: 14px; font-weight: 650; }
       .layer-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; padding: 7px 2px; border-bottom: 1px solid #edf0f2; }
       .layer-name { overflow-wrap: anywhere; }
@@ -205,14 +209,52 @@
         blockList.replaceChildren();
         if (!values.length) { blockList.textContent = "图纸没有普通块定义"; return; }
         for (let i = 0; i + 3 < values.length; i += 4) {
+          const blockName = values[i];
           const row = document.createElement("div"); row.className = "block-row";
-          const name = document.createElement("div"); name.className = "block-name"; name.textContent = values[i];
+          row.tabIndex = 0; row.setAttribute("role", "button");
+          row.setAttribute("aria-expanded", "false");
+          const name = document.createElement("div"); name.className = "block-name"; name.textContent = blockName;
           const meta = document.createElement("div"); meta.className = "block-meta";
           const count = Number(values[i + 1]) || 0;
-          meta.textContent = count + " 个定义实体" + (values[i + 3] ? " · 外部参照" : "");
+          meta.textContent = count + " 个定义实体" + (values[i + 3] ? " · 外部参照" : "") + " · 点击查看实例";
           row.append(name, meta);
           if (values[i + 2]) { const desc = document.createElement("div"); desc.className = "block-meta"; desc.textContent = values[i + 2]; row.append(desc); }
-          blockList.append(row);
+          const instances = document.createElement("div"); instances.className = "block-instances"; instances.hidden = true;
+          const toggleInstances = () => {
+            const expanded = row.getAttribute("aria-expanded") === "true";
+            row.setAttribute("aria-expanded", String(!expanded));
+            instances.hidden = expanded;
+            if (expanded) return;
+            instances.replaceChildren();
+            const handles = viewer ? viewer.block_instances(blockName) : [];
+            if (!handles.length) {
+              const empty = document.createElement("div"); empty.className = "block-meta";
+              empty.textContent = values[i + 3] ? "外部参照实例暂不可定位" : "没有可定位的插入实例";
+              instances.append(empty);
+              return;
+            }
+            for (const handle of handles) {
+              const item = document.createElement("button"); item.type = "button";
+              item.className = "block-instance"; item.textContent = "实例 " + handle;
+              item.addEventListener("click", (event) => {
+                event.stopPropagation();
+                try {
+                  viewer.select_entity_by_handle(handle);
+                  refreshProperties(handle);
+                  blocksPanel.classList.remove("open");
+                  layersPanel.classList.remove("open");
+                  propertiesPanel.classList.add("open");
+                  setStatus("已选择块实例 " + handle);
+                } catch (error) { setStatus("无法选择块实例：" + error); }
+              });
+              instances.append(item);
+            }
+          };
+          row.addEventListener("click", toggleInstances);
+          row.addEventListener("keydown", (event) => {
+            if (event.key === "Enter" || event.key === " ") { event.preventDefault(); toggleInstances(); }
+          });
+          blockList.append(row, instances);
         }
       };
       const refreshProperties = (handle = null) => {

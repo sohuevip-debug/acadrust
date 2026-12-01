@@ -597,7 +597,7 @@
       };
       canvas.addEventListener("pointerup", (event) => endDrag(event, true));
       canvas.addEventListener("pointercancel", (event) => endDrag(event, false));
-      canvas.addEventListener("lostpointercapture", () => {
+      canvas.addEventListener("pointerleave", () => {\n        if (drag) return;\n        hoverSerial++;\n        canvas.style.cursor = measuring ? "crosshair" : "default";\n        canvas.title = "";\n      });\n      canvas.addEventListener("lostpointercapture", () => {
         drag = null;
         canvas.style.cursor = "default";
       });

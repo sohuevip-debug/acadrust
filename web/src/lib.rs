@@ -5,9 +5,14 @@ use acadrust::render::{
     compile, CompileOptions, DisplaySpace, Renderer, RendererConfig, Scene, StandardVisualStyle,
     View, VisualStyleRequest,
 };
+use acadrust::objects::ObjectType;
 use acadrust::{CadDocument, DwgReader, Vector3};
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
+
+fn js_error(error: impl std::fmt::Display) -> JsValue {
+    JsValue::from_str(&error.to_string())
+}
 
 /// A persistent browser viewer. The document and GPU resources stay alive so
 /// camera changes only update the camera uniform and redraw the existing scene.

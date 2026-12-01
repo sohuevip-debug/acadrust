@@ -104,6 +104,56 @@
 
       const setStatus = (message) => { status.textContent = message; };
 
+      // Resolve referenced SHX files silently from the cad-data font index.
+      const fontIndexUrl = "https://raw.githubusercontent.com/mlightcad/cad-data/main/fonts/fonts.json";
+      const fontBaseUrl = "https://raw.githubusercontent.com/mlightcad/cad-data/main/fonts/";
+      let fontIndexPromise = null;
+      const basename = (value) => String(value || "").replaceAll("\\", "/").split("/").pop().toLowerCase();
+      const loadFontIndex = () => {
+        if (!fontIndexPromise) {
+          fontIndexPromise = fetch(fontIndexUrl).then((response) => {
+            if (!response.ok) throw new Error(`font index HTTP ${response.status}`);
+            return response.json();
+          });
+        }
+        return fontIndexPromise;
+      };
+      const installAutomaticFonts = async (targetViewer) => {
+        const styles = targetViewer.text_style_info();
+        const requested = new Set(["simplex.shx"]);
+        for (let i = 0; i + 4 < styles.length; i += 5) {
+          for (const name of [styles[i + 1], styles[i + 2], styles[i + 3]]) {
+            const file = basename(name);
+            if (file.endsWith(".shx") || file.endsWith(".shp")) requested.add(file);
+          }
+        }
+        try {
+          const index = await loadFontIndex();
+          const entries = [];
+          for (const file of requested) {
+            const stem = file.replace(/\.(shx|shp)$/i, "");
+            const entry = index.find((item) =>
+              item.type === "shx" &&
+              (basename(item.file) === file ||
+                (item.name || []).some((alias) => String(alias).toLowerCase() === stem))
+            );
+            if (entry && !entries.some((item) => item.file === entry.file)) entries.push(entry);
+          }
+          let loaded = 0;
+          for (const entry of entries) {
+            const response = await fetch(fontBaseUrl + encodeURIComponent(entry.file));
+            if (!response.ok) continue;
+            targetViewer.add_font_resource(entry.file, new Uint8Array(await response.arrayBuffer()));
+            loaded++;
+          }
+          if (loaded) targetViewer.apply_font_resources();
+          return loaded;
+        } catch (error) {
+          console.warn("Automatic CAD font resolution failed; using built-in stroke fallback.", error);
+          return 0;
+        }
+      };
+
       const refreshProperties = (handle = null) => {
         if (!viewer || !handle) {
           propertyList.textContent = "选择实体后显示属性";
@@ -278,6 +328,7 @@
         try {
           const bytes = new Uint8Array(await drawing.arrayBuffer());
           const nextViewer = await create_viewer_from_file(canvas, bytes, drawing.name);
+          const loadedFonts = await installAutomaticFonts(nextViewer);
           if (serial !== loadSerial) return;
           const layout = populateLayouts(nextViewer.layout_names(), preferredLayout);
           if (layout === "Model") nextViewer.render();
@@ -287,7 +338,7 @@
           refreshProperties();
           setControlsEnabled(true);
           drawGizmo();
-          setStatus(`${drawing.name} 已加载${layout === "Model" ? "" : `（布局 ${layout}）`}；字体自动匹配`);
+          setStatus(`${drawing.name} 已加载${layout === "Model" ? "" : `（布局 ${layout}）`}；已自动匹配 ${loadedFonts} 个 SHX 字体`);
         } catch (error) {
           if (serial === loadSerial) {
             console.error(error);

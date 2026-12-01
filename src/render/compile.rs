@@ -268,7 +268,7 @@ enum FaceFont {
 impl FaceFont {
     /// Glyph advance in the primary face's cap-height coordinate system.
     /// BIGFONT candidates are encoded independently and normalized to the
-    /// primary SHX so measurement and visible placement use the same metrics.
+    /// primary face so measurement and visible placement use the same metrics.
     fn glyph_advance(&self, ch: char) -> f64 {
         match self {
             Self::Shape(font) => font.glyph_for_char(ch).1,
@@ -1864,8 +1864,7 @@ impl Compiler<'_> {
                     ""
                 };
                 if !ttf_name.is_empty()
-                    && self.font_data(ttf_name).is_none()
-                    && find_font_file(self.font_dirs, ttf_name, &["ttf", "ttc", "otf", "woff", "woff2"]).is_none()
+                    && !self.ttf_fonts.borrow().contains_key(&font_file_stem(ttf_name))
                 {
                     let missing = lower_file_name(ttf_name);
                     if !self.scene.missing_fonts.contains(&missing) {

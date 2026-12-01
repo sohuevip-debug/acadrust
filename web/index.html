@@ -347,9 +347,10 @@
           const nextViewer = await create_viewer_from_file(canvas, bytes, drawing.name);
           if (serial !== loadSerial) return;
           for (const fontFile of selectedFonts) {
-            nextViewer.load_font_file(fontFile.name, new Uint8Array(await fontFile.arrayBuffer()));
+            nextViewer.add_font_file(fontFile.name, new Uint8Array(await fontFile.arrayBuffer()));
             if (serial !== loadSerial) return;
           }
+          if (selectedFonts.length) nextViewer.apply_font_files();
           const layout = populateLayouts(nextViewer.layout_names(), preferredLayout);
           if (layout === "Model") nextViewer.render();
           else nextViewer.set_layout(layout);

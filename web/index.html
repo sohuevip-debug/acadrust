@@ -124,7 +124,7 @@
         for (let i = 0; i + 4 < styles.length; i += 5) {
           for (const name of [styles[i + 1], styles[i + 2], styles[i + 3]]) {
             const file = basename(name);
-            if (file.endsWith(".shx") || file.endsWith(".shp")) requested.add(file);
+            if (file && (!file.includes(".") || file.endsWith(".shx") || file.endsWith(".shp"))) requested.add(file);
           }
         }
         try {
@@ -135,6 +135,7 @@
             const entry = index.find((item) =>
               item.type === "shx" &&
               (basename(item.file) === file ||
+                basename(item.file).replace(/\\.(shx|shp)$/i, "") === stem ||
                 (item.name || []).some((alias) => String(alias).toLowerCase() === stem))
             );
             if (entry && !entries.some((item) => item.file === entry.file)) entries.push(entry);

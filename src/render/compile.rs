@@ -2081,10 +2081,9 @@ impl Compiler<'_> {
                             return glyph.glyph(number).1 * primary.above() / glyph.above();
                         }
                     }
-                    // Match the visual Big Font path: missing CJK glyphs keep
-                    // a stable ideograph-width advance but are never rendered
-                    // as a Western question mark.
-                    primary.above() * 0.6
+                    // Keep measured advances consistent with the visible
+                    // SHX question-mark fallback for unavailable Big Font glyphs.
+                    fallback.glyph_for_char('?').1 * primary.above() / fallback.above()
                 }).sum::<f64>();
                 advance * height / primary.above() * width_factor
             }

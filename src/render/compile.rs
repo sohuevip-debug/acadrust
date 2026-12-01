@@ -1787,20 +1787,22 @@ impl Compiler<'_> {
                 }
             }
         }
-        // Missing drawing fonts must not make text disappear. Prefer a
-        // configured simplex SHX when available; otherwise use the built-in
-        // single-stroke fallback.
-        if let Some(bytes) = self.font_data("simplex.shx") {
-            if let Some(font) = super::shx::ShapeFont::load_bytes(bytes) {
-                return Some(FaceFont::Shape(font));
-            }
-        }
-        if let Some(path) = find_font_file(self.font_dirs, "simplex.shx", &["shx", "shp"]) {
-            if let Some(font) = super::shx::ShapeFont::load(&path) {
-                return Some(FaceFont::Shape(font));
-            }
-        }
-        Some(FaceFont::Shape(super::stroke_font::font()))
+        // Missing drawing fonts must not make text disappear. Always keep
+        // the primary and Western fallback on a stroke font, and route CJK
+        // through the Big Font slot so unavailable glyphs remain visible as '?'.
+        let simplex = self.font_data("simplex.shx")
+            .and_then(super::shx::ShapeFont::load_bytes)
+            .or_else(|| {
+                find_font_file(self.font_dirs, "simplex.shx", &["shx", "shp"])
+                    .and_then(|path| super::shx::ShapeFont::load(&path))
+            })
+            .unwrap_or_else(super::stroke_font::font);
+        Some(FaceFont::ShapeWithBig {
+            primary: simplex.clone(),
+            big: None,
+            fallback: simplex,
+            encoding: encoding_rs::GBK,
+        })
     }
 
     fn load_style_font(&self, style: &crate::tables::TextStyle) -> Option<FaceFont> {

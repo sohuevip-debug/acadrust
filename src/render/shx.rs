@@ -598,14 +598,19 @@ mod tests {
         let content_start = data.len();
         data.extend_from_slice(&0_u16.to_le_bytes()); // item length
         data.extend_from_slice(&2_u16.to_le_bytes()); // #0 + one glyph
-        data.extend_from_slice(&0_u16.to_le_bytes()); // no code ranges
+        data.extend_from_slice(&1_u16.to_le_bytes()); // one GBK lead-byte range
+        data.extend_from_slice(&[0xa1, 0x00, 0xfe, 0x00]); // A1-FE
         let directory_start = data.len();
         data.resize(data.len() + 16, 0);
 
-        // The short shape-#0 metric tail is: cap height, mode 2, terminator.
+        // BigFont #0 stores metadata, then NUL, then [cap height, mode, NUL].
         let info = [b'G', b'B', b'K', b' ', b'F', b'O', b'N', b'T', 0, 64, 2, 0];
-        // GBK D6 D0 ("中") is stored with its two-byte code prefix.
-        let glyph = [0xd6, 0xd0, 0, 1, 0x10, 0];
+        // Real gbcbig-style vertical-dual markers surround the stroke program.
+        let glyph = [
+            0xd6, 0xd0, 0, 7, 0x8e, 5, 2, 8, 12, 1, 8, 42, 5, 2, 8, 214, 5, 1, 8, 0,
+            212, 2, 8, 21, 62, 1, 8, 0, 167, 2, 8, 22, 68, 1, 8, 253, 226, 2, 8, 2, 0,
+            1, 8, 214, 251, 7, 0x8f, 0,
+        ];
         let info_offset = data.len();
         data.extend_from_slice(&info);
         let glyph_offset = data.len();
@@ -623,7 +628,9 @@ mod tests {
         let font = parse_shx(&data).expect("valid indexed BigFont");
         assert!(font.contains_number(0xd6d0));
         assert_eq!(font.above(), 64.0);
-        assert!(font.bigfont.unwrap().vertical_dual);
+        let metrics = font.bigfont.unwrap();
+        assert!(metrics.vertical_dual);
+        assert!(metrics.extended, "dual-orientation BigFonts use the extended subshape width/height layout");
         let (strokes, _) = font.glyph(0xd6d0);
         assert_eq!(strokes.len(), 1);
         assert_eq!(strokes[0].len(), 2);

@@ -425,13 +425,7 @@ impl Viewer {
     }
 
     fn refresh_selection(&mut self) -> Result<(), JsValue> {
-        self.renderer.prepare(
-            &self.device,
-            &self.queue,
-            &self.scene,
-            &self.view,
-            (self.config.width, self.config.height),
-        );
+        self.renderer.prepare_selection(&self.device, &self.queue, &self.scene);
         self.render()
     }
 

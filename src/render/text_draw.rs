@@ -43,18 +43,22 @@ pub(crate) fn place_label_with_big_font(
         label,
         primary.above(),
         |ch| {
+            if ch.is_ascii() {
+                if primary.contains_number(ch as u16) {
+                    return primary.glyph_for_char(ch);
+                }
+                return fallback.glyph_for_char(ch);
+            }
             let encoded = encoding.encode(&ch.to_string()).0;
             if encoded.len() == 2 {
                 let number = u16::from_be_bytes([encoded[0], encoded[1]]);
-                if let Some(font) = big.filter(|font| font.contains_number(number)) {
+                if let Some(font) = big {
+                    // Do not turn an unsupported CJK character into a Western
+                    // question mark. An absent Big Font glyph remains absent.
                     return normalized_glyph(font, number, primary.above());
                 }
             }
-            if ch.is_ascii() {
-                primary.glyph_for_char(ch)
-            } else {
-                normalized_glyph(fallback, '?' as u16, primary.above())
-            }
+            (Vec::new(), primary.above() * 0.6)
         },
         |number| primary.glyph(number),
     )

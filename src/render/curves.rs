@@ -635,6 +635,28 @@ pub(crate) fn sample_curve(curve: &Curve, steps: usize) -> Vec<Vector3> {
     }
 }
 
+/// Visit the same samples as [`sample_curve`] without allocating a point vector.
+pub(crate) fn for_each_curve_sample(curve: &Curve, steps: usize, mut visit: impl FnMut(Vector3)) {
+    let steps = steps.max(1);
+    match curve {
+        Curve::Line { start, end } => {
+            visit(*start);
+            visit(*end);
+        }
+        Curve::Elliptic { center, u, v, start, sweep } => {
+            for step in 0..=steps {
+                let t = start + sweep * step as f64 / steps as f64;
+                visit(elliptic_point(*center, *u, *v, t));
+            }
+        }
+        Curve::Cubic { .. } => {
+            for step in 0..=steps {
+                visit(point_at_fraction(curve, step as f64 / steps as f64));
+            }
+        }
+    }
+}
+
 pub(crate) fn distance_xy(curve: &Curve, point: Vector2) -> f64 {
     let target = Vector3::new(point.x, point.y, 0.0);
     match curve {

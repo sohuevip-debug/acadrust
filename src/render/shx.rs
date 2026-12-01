@@ -159,12 +159,15 @@ fn parse_shp(text: &str) -> Option<ShapeFont> {
         .and_then(|shape| shape.codes.first().copied())
         .unwrap_or(1)
         .max(1) as f64;
+    // Unicode SHP files use shape numbers above the legacy 8-bit range;
+    // their code-7 subshape references therefore carry two bytes as well.
+    let unicode = shapes.keys().any(|number| *number > 255);
     Some(ShapeFont {
         above,
         shapes,
         names,
         bigfont: None,
-        unicode: false,
+        unicode,
     })
 }
 

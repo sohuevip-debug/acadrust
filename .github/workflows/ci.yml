@@ -70,6 +70,16 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
+      - name: Check browser JavaScript syntax
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          source = Path("web/index.html").read_text(encoding="utf-8")
+          start = source.index('<script type="module">') + len('<script type="module">')
+          end = source.index('</script>', start)
+          Path('/tmp/acadrust-viewer.js').write_text(source[start:end], encoding='utf-8')
+          PY
+          node --check /tmp/acadrust-viewer.js
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown

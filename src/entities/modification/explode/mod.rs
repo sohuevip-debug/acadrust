@@ -701,3 +701,44 @@ impl EntityType {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod table_render_tests {
+    use super::*;
+
+    #[test]
+    fn merged_table_cells_remove_internal_grid_edges_and_center_text_over_span() {
+        let mut table = Table::new(Vector3::ZERO, 2, 2);
+        table.set_column_width(0, 2.0);
+        table.set_column_width(1, 2.0);
+        table.set_uniform_row_height(1.0);
+        table.set_cell_text(0, 0, "标题");
+        table.merge_cells(CellRange::new(0, 0, 0, 1));
+
+        let parts = explode_table(&table);
+        let line_count = parts
+            .iter()
+            .filter(|part| matches!(part, EntityType::Line(_)))
+            .count();
+        assert_eq!(line_count, 11, "only the merged cell's internal vertical edge is removed");
+
+        let title = parts.iter().find_map(|part| match part {
+            EntityType::MText(text) => Some(text),
+            _ => None,
+        }).expect("merged title text");
+        assert!((title.insertion_point.x - 2.0).abs() < 1e-9);
+        assert!((title.insertion_point.y - 0.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn non_merged_first_row_keeps_its_internal_column_edge() {
+        let mut table = Table::new(Vector3::ZERO, 2, 2);
+        table.set_cell_text(0, 0, "普通表头");
+        let parts = explode_table(&table);
+        let line_count = parts
+            .iter()
+            .filter(|part| matches!(part, EntityType::Line(_)))
+            .count();
+        assert_eq!(line_count, 12, "non-empty text is not evidence of a merged row");
+    }
+}

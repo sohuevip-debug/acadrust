@@ -2169,7 +2169,6 @@ impl Compiler<'_> {
                     }
                     cursor = 0.0;
                     line_y -= line_spacing;
-                    extra_line_offset -= line_spacing;
                     chunk_advance = 0.0;
                     chunk_start = row_start + y_axis * line_y;
                 }

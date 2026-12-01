@@ -16,7 +16,14 @@
       button:disabled, select:disabled { opacity: .55; cursor: default; }
       input { max-width: 26vw; }
       #status { color: #aab6bf; min-width: 14em; }
-      #canvas { display: block; width: 100vw; height: calc(100vh - 48px); touch-action: none; cursor: default; }
+      #layers { position: fixed; left: 0; top: 48px; bottom: 0; width: 220px; box-sizing: border-box; overflow: auto; padding: 10px; background: #26313a; border-right: 1px solid #46545f; }
+      #layers h2 { margin: 0 0 10px; font-size: 14px; font-weight: 600; }
+      .layer-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; padding: 6px 2px; border-bottom: 1px solid #394650; }
+      .layer-name { overflow-wrap: anywhere; }
+      .layer-controls { display: flex; align-items: center; gap: 8px; color: #aab6bf; font-size: 12px; }
+      .layer-controls label { display: inline-flex; gap: 3px; }
+      .layer-state { grid-column: 1 / -1; color: #8998a3; font-size: 11px; }
+      #canvas { display: block; margin-left: 220px; width: calc(100vw - 220px); height: calc(100vh - 48px); touch-action: none; cursor: default; }
       #viewcube { position: fixed; top: 52px; right: 10px; width: 180px; height: 214px; z-index: 2; touch-action: none; }
       #viewcube canvas { display: block; width: 100%; height: 100%; }
     </style>
@@ -54,6 +61,7 @@
       <button id="rotate-right" type="button" disabled title="Roll clockwise">Roll right</button>
       <span id="status">Choose a drawing. Left click selects, scroll zooms, middle mouse pans, right mouse orbits, Escape clears. Text uses the built-in Acadrust font unless you supply an SHX or SHP.</span>
     </header>
+    <aside id="layers"><h2>图层</h2><div id="layer-list">加载图纸后显示图层</div></aside>
     <canvas id="canvas" width="1600" height="1000"></canvas>
     <div id="viewcube" title="ViewCube. Drag to orbit. Click a face, edge, or corner.">
       <canvas width="360" height="428"></canvas>
@@ -80,6 +88,7 @@
       const rotateLeft = document.querySelector("#rotate-left");
       const rotateRight = document.querySelector("#rotate-right");
       const status = document.querySelector("#status");
+      const layerList = document.querySelector("#layer-list");
       const navCanvas = document.querySelector("#viewcube canvas");
       let drawing = null;
       let viewer = null;
@@ -90,6 +99,60 @@
       let drag = null;
 
       const setStatus = (message) => { status.textContent = message; };
+
+      const refreshLayers = () => {
+        if (!viewer) {
+          layerList.textContent = "加载图纸后显示图层";
+          return;
+        }
+        const names = viewer.layer_names();
+        const off = viewer.layer_off();
+        const frozen = viewer.layer_frozen();
+        const locked = viewer.layer_locked();
+        const fragment = document.createDocumentFragment();
+        names.forEach((name, index) => {
+          const row = document.createElement("div");
+          row.className = "layer-row";
+          const title = document.createElement("span");
+          title.className = "layer-name";
+          title.textContent = name;
+          const controls = document.createElement("span");
+          controls.className = "layer-controls";
+          const visibilityLabel = document.createElement("label");
+          const visibility = document.createElement("input");
+          visibility.type = "checkbox";
+          visibility.checked = !off[index];
+          visibility.disabled = frozen[index];
+          visibility.title = frozen[index] ? "图层被冻结，先解除冻结才能显示" : "显示/隐藏图层";
+          visibility.addEventListener("change", () => {
+            try {
+              viewer.set_layer_visibility(name, visibility.checked);
+              refreshLayers();
+            } catch (error) { setStatus(`图层显示状态修改失败：${error}`); refreshLayers(); }
+          });
+          visibilityLabel.append(visibility, document.createTextNode("显示"));
+          const freezeLabel = document.createElement("label");
+          const freeze = document.createElement("input");
+          freeze.type = "checkbox";
+          freeze.checked = frozen[index];
+          freeze.title = "冻结/解冻图层";
+          freeze.addEventListener("change", () => {
+            try {
+              viewer.set_layer_frozen(name, freeze.checked);
+              refreshLayers();
+            } catch (error) { setStatus(`图层冻结状态修改失败：${error}`); refreshLayers(); }
+          });
+          freezeLabel.append(freeze, document.createTextNode("冻结"));
+          controls.append(visibilityLabel, freezeLabel);
+          const state = document.createElement("span");
+          state.className = "layer-state";
+          state.textContent = locked[index] ? "已锁定" : "未锁定";
+          row.append(title, controls, state);
+          fragment.append(row);
+        });
+        layerList.replaceChildren(fragment);
+        if (names.length === 0) layerList.textContent = "图纸没有图层记录";
+      };
       const setControlsEnabled = (enabled) => {
         styleInput.disabled = !enabled;
         layoutInput.disabled = !enabled || layoutInput.options.length < 2;
@@ -202,6 +265,7 @@
           if (layout === "Model") nextViewer.render();
           else nextViewer.set_layout(layout);
           viewer = nextViewer;
+          refreshLayers();
           setControlsEnabled(true);
           drawGizmo();
           setStatus(`${drawing.name} rendered${layout === "Model" ? "" : ` on ${layout}`}${selectedFont ? ` with ${selectedFont.name}` : " with the built-in Acadrust font"}`);
@@ -209,6 +273,7 @@
           if (serial === loadSerial) {
             console.error(error);
             viewer = null;
+            refreshLayers();
             resetLayouts();
             setControlsEnabled(false);
             drawGizmo();
@@ -355,6 +420,7 @@
       fileInput.addEventListener("change", () => {
         drawing = fileInput.files?.[0] ?? null;
         viewer = null;
+        refreshLayers();
         stopGizmoAnim();
         resetLayouts();
         setControlsEnabled(false);

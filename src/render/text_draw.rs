@@ -53,7 +53,7 @@ pub(crate) fn place_label_with_big_font(
             if ch.is_ascii() {
                 primary.glyph_for_char(ch)
             } else {
-                normalized_glyph(fallback, ch as u16, primary.above())
+                normalized_glyph(fallback, '?' as u16, primary.above())
             }
         },
         |number| primary.glyph(number),

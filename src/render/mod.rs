@@ -106,6 +106,9 @@ pub struct CompileOptions {
     /// Optional character encodings supplied by the font catalog, keyed by
     /// font filename. Values use encoding_rs labels such as "gbk" or "big5".
     pub font_encodings: Vec<(String, String)>,
+    /// Lightweight filename aliases for resources registered once by the host.
+    /// This avoids duplicating large SHX/BigFont byte arrays for catalog aliases.
+    pub font_aliases: Vec<(String, String)>,
     pub resource_dirs: Vec<std::path::PathBuf>,
     pub model_lineweight_px_per_mm: f64,
     pub visual_style: VisualStyleRequest,
@@ -152,6 +155,7 @@ impl Default for CompileOptions {
             font_dirs: Vec::new(),
             font_files: Vec::new(),
             font_encodings: Vec::new(),
+            font_aliases: Vec::new(),
             resource_dirs: Vec::new(),
             model_lineweight_px_per_mm: DEFAULT_MODEL_LINEWEIGHT_PX_PER_MM,
             visual_style: VisualStyleRequest::ActiveViewport,

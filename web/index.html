@@ -160,8 +160,8 @@
         return fontIndexPromise;
       };
       const installAutomaticFonts = async (targetViewer) => {
-        // Resolve SHX primary and Big Font files independently. TrueType face
-        // names are not treated as SHX filenames.
+        // Resolve every text-style name against the SHX catalog (including
+        // aliases from TTF-named styles); rendering itself is SHX-only.
         const styles = targetViewer.text_style_info();
         // Load the standard Western fallback and GBK Big Font even when
         // individual drawings do not explicitly name those fallback files.

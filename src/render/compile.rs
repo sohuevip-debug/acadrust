@@ -1,6 +1,8 @@
 //! Walk a drawing into a [`Scene`](super::Scene).
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use crate::document::CadDocument;
 use crate::entities::{EntityType, Insert, LwPolyline, Text};
@@ -52,6 +54,7 @@ pub(crate) fn compile(doc: &CadDocument, options: &CompileOptions) -> Scene {
         font_encodings: &options.font_encodings,
         resource_dirs: &options.resource_dirs,
         fonts: HashMap::new(),
+        ttf_fonts: RefCell::new(HashMap::new()),
         sheet,
         pattern_scale: 1.0,
         viewport_frozen: HashSet::new(),
@@ -107,6 +110,8 @@ struct Compiler<'a> {
     font_encodings: &'a [(String, String)],
     resource_dirs: &'a [std::path::PathBuf],
     fonts: HashMap<String, Option<FaceFont>>,
+    /// Parsed TrueType faces shared by every style that resolves to the same file.
+    ttf_fonts: RefCell<HashMap<String, Rc<super::ttf::TtfFont>>>,
     /// Layout tab. Lineweights are paper millimetres, and viewports open model space.
     sheet: bool,
     /// Extra multiplier for linetype lengths. Viewport contents use the
@@ -254,7 +259,7 @@ enum FaceFont {
         fallback: super::shx::ShapeFont,
     },
     TrueType {
-        primary: super::ttf::TtfFont,
+        primary: Rc<super::ttf::TtfFont>,
         big_fonts: Vec<(super::shx::ShapeFont, &'static encoding_rs::Encoding)>,
         fallback: super::shx::ShapeFont,
     },
@@ -1989,14 +1994,7 @@ impl Compiler<'_> {
             ""
         };
         if !ttf_name.is_empty() {
-            let true_type = self
-                .font_data(ttf_name)
-                .and_then(super::ttf::TtfFont::load_bytes)
-                .or_else(|| {
-                    find_font_file(self.font_dirs, ttf_name, &["ttf", "ttc", "otf", "woff", "woff2"])
-                        .and_then(|path| std::fs::read(path).ok())
-                        .and_then(|bytes| super::ttf::TtfFont::load_bytes(&bytes))
-                });
+            let true_type = self.load_ttf_font(ttf_name);
             if let Some(primary) = true_type {
                 let fallback = self
                     .font_data("simplex.shx")
@@ -2033,6 +2031,24 @@ impl Compiler<'_> {
             }
         }
         None
+    }
+
+    fn load_ttf_font(&self, requested: &str) -> Option<Rc<super::ttf::TtfFont>> {
+        let key = font_file_stem(requested);
+        if let Some(font) = self.ttf_fonts.borrow().get(&key).cloned() {
+            return Some(font);
+        }
+        let font = self
+            .font_data(requested)
+            .and_then(super::ttf::TtfFont::load_bytes)
+            .or_else(|| {
+                find_font_file(self.font_dirs, requested, &["ttf", "ttc", "otf", "woff", "woff2"])
+                    .and_then(|path| std::fs::read(path).ok())
+                    .and_then(|bytes| super::ttf::TtfFont::load_bytes(&bytes))
+            })?;
+        let font = Rc::new(font);
+        self.ttf_fonts.borrow_mut().insert(key, font.clone());
+        Some(font)
     }
 
     fn font_data(&self, requested: &str) -> Option<&[u8]> {

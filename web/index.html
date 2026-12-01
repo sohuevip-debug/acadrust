@@ -493,7 +493,7 @@
           refreshProperties();
           setControlsEnabled(true);
           drawGizmo();
-          setStatus(`${drawing.name} 已加载${layout === "Model" ? "" : `（布局 ${layout}）`}；已自动匹配 ${loadedFonts} 个 SHX 字体`);
+          setStatus(`${drawing.name} 已加载${layout === "Model" ? "" : `（布局 ${layout}）`}；${model3d ? "已按三维模型打开" : `已自动匹配 ${loadedFonts} 个 SHX 字体`}`);
         } catch (error) {
           if (serial === loadSerial) {
             console.error(error);

@@ -677,16 +677,16 @@ impl Viewer {
         // later framebuffer or wgpu presentation setup problem.
         let gl = canvas
             .get_context("webgl2")
-            .map_err(js_error)?
+            .map_err(|_| js_error("Canvas getContext(webgl2) failed"))?
             .ok_or_else(|| js_error("Canvas WebGL2 context is unavailable after wgpu device creation"))?
             .dyn_into::<web_sys::WebGl2RenderingContext>()
-            .map_err(js_error)?;
+            .map_err(|_| js_error("Canvas returned a non-WebGL2 context"))?;
         let max_texture_size = gl.get_parameter(wgpu_webgl_max_texture_size())
-            .map_err(js_error)?
+            .map_err(|_| js_error("WebGL2 MAX_TEXTURE_SIZE query failed"))?
             .as_f64()
             .unwrap_or(0.0) as u32;
         let max_renderbuffer_size = gl.get_parameter(wgpu_webgl_max_renderbuffer_size())
-            .map_err(js_error)?
+            .map_err(|_| js_error("WebGL2 MAX_RENDERBUFFER_SIZE query failed"))?
             .as_f64()
             .unwrap_or(0.0) as u32;
         let gl_version = gl.get_parameter(wgpu_webgl_version())

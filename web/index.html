@@ -23,6 +23,8 @@
       .side-panel.open { display: block; }
       #layers { left: 16px; }
       #properties { right: 16px; }
+      #diagnostics { right: 16px; width: min(620px, 92vw); bottom: 94px; }
+      #diagnostics-output { margin: 0; padding: 10px; border-radius: 8px; background: #f4f6f7; color: #26343b; font: 11px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
       #layer-search { width: 100%; max-width: none; margin: 4px 0 8px; padding: 8px 10px; border: 1px solid #dfe5e8; border-radius: 8px; background: #fff; font-size: 13px; }
       .panel-hint { margin: 0 0 6px; color: #84929a; font-size: 11px; }
       .side-panel h2 { margin: 0 0 12px; font-size: 14px; font-weight: 650; }
@@ -68,6 +70,7 @@
     <canvas id="measure-overlay" width="1600" height="1000" aria-hidden="true"></canvas>
     <aside id="layers" class="side-panel"><h2>图层</h2><input id="layer-search" type="search" placeholder="搜索图层名称" aria-label="搜索图层名称"><div id="layer-count" class="panel-hint"></div><div id="layer-list">加载图纸后显示图层</div></aside>
     <aside id="properties" class="side-panel"><h2>实体属性</h2><div id="property-list">选择实体后显示属性</div></aside>
+    <aside id="diagnostics" class="side-panel"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px"><h2 style="margin:0">字体 / 表格诊断</h2><button id="download-diagnostics" type="button">下载诊断文件</button></div><p class="panel-hint">打开图纸后自动采集 STYLE 字体、文字实体和原生表格位置；无需打开开发者控制台。</p><pre id="diagnostics-output">尚未打开图纸</pre></aside>
     <div id="view-options">
       <label>布局<select id="layout" disabled title="切换模型空间和图纸布局"><option value="Model">模型</option></select></label>
     </div>
@@ -82,6 +85,7 @@
       <button class="tool-button" id="rotate-right" type="button" disabled title="向右旋转"><span class="tool-icon">↷</span><span>右旋</span></button>
       <button class="tool-button" id="toggle-layers" type="button" title="图层"><span class="tool-icon">☷</span><span>图层</span></button>
       <button class="tool-button" id="toggle-properties" type="button" title="实体属性"><span class="tool-icon">ⓘ</span><span>属性</span></button>
+      <button class="tool-button" id="toggle-diagnostics" type="button" title="字体和表格诊断"><span class="tool-icon">⌕</span><span>诊断</span></button>
       <button class="tool-button" id="toggle-view-options" type="button" title="视图和布局"><span class="tool-icon">⚙</span><span>视图</span></button>
     </nav>
     <script>
@@ -124,6 +128,7 @@
         compiled_scene_json,
         pending_text_style_info,
         pending_text_style_usage,
+        pending_table_info,
         pending_add_font_resource,
         pending_add_font_alias,
         pending_font_resource_report,
@@ -663,6 +668,19 @@
             textStyles.push({ name: rawTextStyles[i], font: rawTextStyles[i + 1], bigFont: rawTextStyles[i + 2], trueType: rawTextStyles[i + 3], isShape: rawTextStyles[i + 4] === "true" });
           }
           const textStyleUsage = pending_text_style_usage();
+          const rawTables = pending_table_info();
+          const tableInfo = [];
+          for (let i = 0; i + 17 < rawTables.length; i += 18) {
+            tableInfo.push({
+              block: rawTables[i], handle: rawTables[i + 1], blockName: rawTables[i + 2],
+              insertionPoint: rawTables.slice(i + 3, i + 6).map(Number),
+              horizontalDirection: rawTables.slice(i + 6, i + 9).map(Number),
+              normal: rawTables.slice(i + 9, i + 12).map(Number),
+              rows: Number(rawTables[i + 12]), columns: Number(rawTables[i + 13]),
+              rowHeights: rawTables[i + 14], columnWidths: rawTables[i + 15],
+              width: Number(rawTables[i + 16]), height: Number(rawTables[i + 17])
+            });
+          }
           const parseDurationMs = Math.round(performance.now() - parseStartedAt);
           if (serial !== loadSerial) return;
           setStatus(`读取完成（${entityCount} 个实体），正在匹配 SHX 字体…`);
@@ -687,7 +705,7 @@
           window.viewerDiagnostics = () => {
             const s = viewer.render_stats();
             const fonts = viewer.font_resource_report();
-            return { strokes:s[0], fills:s[1], glyphs:s[2], pictures:s[3], fallbacks:s[4], skipped:s[5], gpuStrokes:s[6], gpuFills:s[7], gpuSurfaces:s[8], fonts, textStyles, textStyleUsage };
+            return { drawing: drawing?.name || "", strokes:s[0], fills:s[1], glyphs:s[2], pictures:s[3], fallbacks:s[4], skipped:s[5], gpuStrokes:s[6], gpuFills:s[7], gpuSurfaces:s[8], fonts, textStyles, textStyleUsage, tables: tableInfo };
           };
           pendingViewer = null;
           refreshLayers();
@@ -712,6 +730,54 @@
           }
         }
       };
+
+      const diagnosticsPanel = document.querySelector("#diagnostics");
+      const diagnosticsOutput = document.querySelector("#diagnostics-output");
+      document.querySelector("#toggle-diagnostics").addEventListener("click", () => {
+        diagnosticsPanel.classList.toggle("open");
+        if (!diagnosticsPanel.classList.contains("open")) return;
+        if (!viewer || typeof window.viewerDiagnostics !== "function") {
+          diagnosticsOutput.textContent = "请先打开 DWG / DXF 图纸。";
+          return;
+        }
+        const data = window.viewerDiagnostics();
+        const styleRows = data.textStyles.map(style =>
+          `STYLE ${style.name}: font=${style.font || "(空)"}, bigfont=${style.bigFont || "(空)"}, TTF=${style.trueType || "(空)"}, SHAPE=${style.isShape}`
+        );
+        const usageRows = [];
+        for (let i = 0; i + 4 < data.textStyleUsage.length; i += 5) {
+          const [block, handle, kind, style, value] = data.textStyleUsage.slice(i, i + 5);
+          if (/3P\/D|100A|125A|80A|YJV|KV|SC|TWS/i.test(value) || usageRows.length < 80) {
+            usageRows.push(`[${block}] ${kind} #${handle} STYLE=${style}: ${value.slice(0, 180)}`);
+          }
+        }
+        const tableRows = data.tables.map(table =>
+          `[${table.block}] ACAD_TABLE #${table.handle} block=${table.blockName || "(none)"} origin=(${table.insertionPoint.join(", ")}) rows=${table.rows} cols=${table.columns} size=(${table.width} x ${table.height}) rowHeights=[${table.rowHeights}] colWidths=[${table.columnWidths}]`
+        );
+        diagnosticsOutput.textContent = [
+          `图纸: ${data.drawing}`,
+          `渲染: strokes=${data.strokes}, fills=${data.fills}, glyphs=${data.glyphs}, skipped=${data.skipped}`,
+          "",
+          "【文字样式 STYLE】", ...styleRows,
+          "",
+          "【原理图相关文字实体】", ...(usageRows.length ? usageRows : ["未找到匹配文字"]),
+          "",
+          "【原生表格位置】", ...(tableRows.length ? tableRows : ["未发现 ACAD_TABLE 实体（可能由块/线段构成）"])
+        ].join("\\n");
+      });
+      document.querySelector("#download-diagnostics").addEventListener("click", () => {
+        if (typeof window.viewerDiagnostics !== "function") {
+          diagnosticsOutput.textContent = "请先打开 DWG / DXF 图纸。";
+          return;
+        }
+        const blob = new Blob([JSON.stringify(window.viewerDiagnostics(), null, 2)], { type: "application/json;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "acadrust-drawing-diagnostics.json";
+        link.click();
+        URL.revokeObjectURL(url);
+      });
 
       const withViewer = (action) => {
         if (!viewer) return false;

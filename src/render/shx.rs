@@ -973,6 +973,25 @@ unicode: false,
     }
 
     #[test]
+    fn binary_shapes_header_reads_cap_height_and_descender_from_shape_zero() {
+        let mut data = b"AutoCAD-86 shapes 1.0\r\n".to_vec();
+        data.push(0x1a);
+        data.extend_from_slice(&2_u16.to_le_bytes());
+        let info = [0, b'T', b'e', b's', b't', b' ', b'f', b'o', b'n', b't', 13, 33, 7, 2];
+        data.extend_from_slice(&0_u16.to_le_bytes());
+        data.extend_from_slice(&(info.len() as u16).to_le_bytes());
+        data.extend_from_slice(&info);
+        let glyph = [b'A', 0, 1, 8, 4, 0];
+        data.extend_from_slice(&65_u16.to_le_bytes());
+        data.extend_from_slice(&(glyph.len() as u16).to_le_bytes());
+        data.extend_from_slice(&glyph);
+
+        let font = parse_shx(&data).expect("valid test SHX");
+        assert_eq!(font.above(), 33.0);
+        assert_eq!(font.base_down, 7.0);
+    }
+
+    #[test]
     fn shape_zero_metadata_uses_base_up_after_info_terminator() {
         let mut info: Vec<i16> = b"AutoCAD shape font".iter().map(|byte| *byte as i16).collect();
         info.extend([13, 33, 7, 2]);
@@ -1034,9 +1053,9 @@ unicode: false,
                 vertical_dual: false,
             }),
             baseline_ink_padding: 0.0,
-unifont: false,
-unifont_baseline_origin: false,
-unicode: false,
+            unifont: false,
+            unifont_baseline_origin: false,
+            unicode: false,
         };
         let (strokes, advance) = font.glyph(0x4e2d);
         assert_eq!(strokes.len(), 1);
@@ -1147,9 +1166,9 @@ unicode: false,
                 vertical_dual: true,
             }),
             baseline_ink_padding: 0.0,
-unifont: false,
-unifont_baseline_origin: false,
-unicode: false,
+            unifont: false,
+            unifont_baseline_origin: false,
+            unicode: false,
         };
         let (strokes, _) = font.glyph(0x4e2d);
         assert_eq!(strokes.len(), 1);
@@ -1191,9 +1210,9 @@ unicode: false,
                 vertical_dual: false,
             }),
             baseline_ink_padding: 0.0,
-unifont: false,
-unifont_baseline_origin: false,
-unicode: false,
+            unifont: false,
+            unifont_baseline_origin: false,
+            unicode: false,
         };
         let (strokes, _) = font.glyph(0x4e2d);
         assert_eq!(strokes.len(), 1);

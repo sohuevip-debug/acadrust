@@ -66,6 +66,7 @@ pub(crate) fn compile(doc: &CadDocument, options: &CompileOptions) -> Scene {
         decorated_sources: Vec::new(),
         viewport_cull: None,
         model_viewports: 0,
+        mtext_base_height: None,
     };
     compiler.walk_block(&block, &Frame::model(), &Transform::identity(), &[]);
     compiler.scene
@@ -144,6 +145,10 @@ struct Compiler<'a> {
     /// Model viewports drawn so far. The first one walks model space whole:
     /// measuring costs one walk, which only pays off from the second viewport.
     model_viewports: usize,
+    /// Base MTEXT height while drawing its exploded runs. A run whose height
+    /// differs from this value carries an explicit inline \\H override and
+    /// must not be replaced by a fixed-height STYLE value.
+    mtext_base_height: Option<f64>,
 }
 
 /// Running vertex count against [`CompileOptions::max_vertices`](super::CompileOptions::max_vertices).
@@ -1833,7 +1838,12 @@ impl Compiler<'_> {
             // styles use the entity's height; malformed/zero-height entities
             // fall back to STYLE's last-used height rather than disappearing
             // or being rendered at an arbitrary unit height.
-            height: effective_text_height(label.height, style.height, style.last_height),
+            height: effective_label_height(
+                label.height,
+                style.height,
+                style.last_height,
+                self.mtext_base_height,
+            ),
             rotation: label.rotation,
             width_factor: entity_width * style_width,
             oblique: label.oblique + style.oblique_angle,
@@ -2039,16 +2049,20 @@ impl Compiler<'_> {
             }
             _ => entity.explode(),
         };
+        let previous_mtext_base_height = self.mtext_base_height;
         if let EntityType::MText(mtext) = entity {
             self.layout_mtext_parts(mtext, &mut parts);
+            self.mtext_base_height = Some(if mtext.height > 0.0 { mtext.height } else { 1.0 });
         }
         if parts.is_empty() {
+            self.mtext_base_height = previous_mtext_base_height;
             self.fallback(entity, frame, source);
             return;
         }
         for part in &parts {
             self.draw(part, frame, transform, path);
         }
+        self.mtext_base_height = previous_mtext_base_height;
         let _ = source;
     }
 
@@ -6400,6 +6414,28 @@ fn effective_text_height(entity_height: f64, style_height: f64, last_height: f64
     }
 }
 
+/// An explicit MTEXT inline \\H override is already resolved into the
+/// exploded TEXT span's height. Preserve it when it differs from the MTEXT
+/// base height; ordinary TEXT and unformatted MTEXT still obey fixed STYLE
+/// height semantics.
+fn effective_label_height(
+    entity_height: f64,
+    style_height: f64,
+    last_height: f64,
+    mtext_base_height: Option<f64>,
+) -> f64 {
+    if let Some(base_height) = mtext_base_height {
+        if entity_height.is_finite()
+            && entity_height > 0.0
+            && base_height.is_finite()
+            && (entity_height - base_height).abs() > 1e-9 * base_height.abs().max(1.0)
+        {
+            return entity_height;
+        }
+    }
+    effective_text_height(entity_height, style_height, last_height)
+}
+
 
 #[cfg(test)]
 mod font_catalog_tests {
@@ -6430,7 +6466,7 @@ mod font_catalog_tests {
 
 #[cfg(test)]
 mod effective_text_height_tests {
-    use super::effective_text_height;
+    use super::{effective_label_height, effective_text_height};
 
     #[test]
     fn fixed_style_height_is_used_for_every_glyph_in_the_style() {
@@ -6452,5 +6488,21 @@ mod effective_text_height_tests {
     #[test]
     fn invalid_heights_use_safe_cad_default() {
         assert_eq!(effective_text_height(0.0, f64::NAN, 0.0), 2.5);
+    }
+
+    #[test]
+    fn explicit_mtext_inline_height_survives_fixed_style_height() {
+        assert_eq!(effective_label_height(5.0, 2.5, 3.0, Some(2.5)), 5.0);
+        assert_eq!(effective_label_height(1.25, 2.5, 3.0, Some(2.5)), 1.25);
+    }
+
+    #[test]
+    fn ordinary_mtext_runs_still_obey_fixed_style_height() {
+        assert_eq!(effective_label_height(2.5, 5.0, 3.0, Some(2.5)), 5.0);
+    }
+
+    #[test]
+    fn ordinary_text_is_not_changed_by_mtext_height_tracking() {
+        assert_eq!(effective_label_height(2.5, 5.0, 3.0, None), 5.0);
     }
 }

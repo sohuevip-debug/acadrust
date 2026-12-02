@@ -876,6 +876,7 @@ mod tests {
         write_entry(3, 0x8f, &sub_8f, sub_8f_offset);
 
         let font = parse_shx(&data).expect("valid indexed BigFont");
+        assert_eq!(inspect_shape_font(&data, "gbk", "中"), Some((font.shapes.len(), 1)));
         assert!(font.contains_number(0xd6d0));
         assert_eq!(font.above(), 64.0);
         let metrics = font.bigfont.unwrap();

@@ -5,9 +5,9 @@
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <title>Acadrust 在线图纸</title>
     <style>
-      :root { color-scheme: light; font: 14px system-ui, sans-serif; }
+      :root { color-scheme: dark; font: 14px system-ui, sans-serif; }
       * { box-sizing: border-box; }
-      body { margin: 0; overflow: hidden; background: #f4f5f6; color: #35424b; }
+      body { margin: 0; overflow: hidden; background: #000; color: #35424b; }
       label, button, select { font: inherit; }
       button, select { color: inherit; background: #fff; border: 1px solid #d8dfe3; border-radius: 8px; padding: 7px 10px; }
       button { cursor: pointer; }
@@ -127,9 +127,9 @@
           this.fontReport = fontReport || [];
           this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: "high-performance" });
           this.renderer.setPixelRatio(1);
-          this.renderer.setClearColor(0xffffff, 1);
+          this.renderer.setClearColor(0x000000, 1);
           this.scene = new THREE.Scene();
-          this.scene.background = new THREE.Color(0xffffff);
+          this.scene.background = new THREE.Color(0x000000);
           this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, -1e12, 1e12);
           this.camera.position.set(0, 0, 1000);
           this.camera.up.set(0, 1, 0);

@@ -717,19 +717,46 @@ impl Viewer {
             config.height as i32,
         );
         let texture_error = gl.get_error();
-        gl.bind_texture(web_sys::WebGl2RenderingContext::TEXTURE_2D, None);
-        gl.delete_texture(Some(&probe_texture));
         if texture_error != web_sys::WebGl2RenderingContext::NO_ERROR {
+            gl.bind_texture(web_sys::WebGl2RenderingContext::TEXTURE_2D, None);
+            gl.delete_texture(Some(&probe_texture));
             return Err(js_error(format!(
                 "WebGL2 {}×{} SRGB8_ALPHA8 纹理分配失败，GL error=0x{:04X}",
                 config.width, config.height, texture_error
             )));
         }
+        set_viewer_init_stage("纹理分配通过，正在测试 framebuffer 附着与完整性");
+        let probe_framebuffer = gl.create_framebuffer()
+            .ok_or_else(|| js_error("WebGL2 could not create a diagnostic framebuffer"))?;
+        gl.bind_framebuffer(web_sys::WebGl2RenderingContext::FRAMEBUFFER, Some(&probe_framebuffer));
+        gl.framebuffer_texture_2d(
+            web_sys::WebGl2RenderingContext::FRAMEBUFFER,
+            web_sys::WebGl2RenderingContext::COLOR_ATTACHMENT0,
+            web_sys::WebGl2RenderingContext::TEXTURE_2D,
+            Some(&probe_texture),
+            0,
+        );
+        let framebuffer_status = gl.check_framebuffer_status(web_sys::WebGl2RenderingContext::FRAMEBUFFER);
+        let framebuffer_error = gl.get_error();
+        gl.bind_framebuffer(web_sys::WebGl2RenderingContext::FRAMEBUFFER, None);
+        gl.bind_texture(web_sys::WebGl2RenderingContext::TEXTURE_2D, None);
+        gl.delete_framebuffer(Some(&probe_framebuffer));
+        gl.delete_texture(Some(&probe_texture));
+        if framebuffer_error != web_sys::WebGl2RenderingContext::NO_ERROR {
+            return Err(js_error(format!(
+                "WebGL2 framebuffer 检查产生 GL error=0x{:04X}", framebuffer_error
+            )));
+        }
+        if framebuffer_status != web_sys::WebGl2RenderingContext::FRAMEBUFFER_COMPLETE {
+            return Err(js_error(format!(
+                "WebGL2 framebuffer 不完整，status=0x{:04X}", framebuffer_status
+            )));
+        }
         if gl.is_context_lost() {
-            return Err(js_error("WebGL2 context was lost during diagnostic texture allocation"));
+            return Err(js_error("WebGL2 context was lost during texture/framebuffer diagnostics"));
         }
         set_viewer_init_stage(format!(
-            "纹理分配探测通过（{}×{}，SRGB8_ALPHA8），正在调用 wgpu surface.configure（{:?}）",
+            "纹理与 framebuffer 探测均通过（{}×{}，SRGB8_ALPHA8），正在调用 wgpu surface.configure（{:?}）",
             config.width, config.height, config.format
         ));
         surface.configure(&device, &config);

@@ -124,6 +124,24 @@
           const c = Math.max(0, Math.min(255, Number(byte) || 0)) / 255;
           return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
         };
+      const loadSceneFonts = async (data) => {
+        const families = {};
+        for (const item of data.fonts || []) {
+          if (!item?.name || !Array.isArray(item.bytes) || !item.bytes.length) continue;
+          const family = "CADFont_" + String(item.name).replace(/[^a-z0-9]/gi, "_");
+          try {
+            const bytes = new Uint8Array(item.bytes);
+            const face = new FontFace(family, bytes.buffer);
+            await face.load();
+            document.fonts.add(face);
+            families[String(item.name).toLowerCase()] = family;
+          } catch (error) {
+            console.warn("TrueType font could not be installed:", item.name, error);
+          }
+        }
+        data.fontFamilies = families;
+      };
+
       class ThreeCadViewer {
         constructor(canvas, data, fontReport) {
           this.canvas = canvas;
@@ -195,8 +213,7 @@
             const probe = document.createElement("canvas");
             const ctx = probe.getContext("2d");
             const px = 192;
-            const family = /simplex|txt|romans|romand|gothic/i.test(glyph.font || "")
-              ? "Arial, sans-serif" : "Arial, sans-serif";
+            const family = data.fontFamilies?.[String(glyph.font || "").toLowerCase()] || "Arial, sans-serif";
             ctx.font = `${px}px ${family}`;
             const metrics = ctx.measureText(glyph.text);
             const pad = 12;
@@ -574,6 +591,7 @@
           const compileStartedAt = performance.now();
           const loadedFonts = await installAutomaticFonts(createFontBridge());
           const sceneData = JSON.parse(compiled_scene_json());
+          await loadSceneFonts(sceneData);
           const primitiveCount = sceneData.stats;
           const compileDurationMs = Math.round(performance.now() - compileStartedAt);
           if (serial !== loadSerial) return;

@@ -235,6 +235,7 @@
             material.resolution.set(this.width || canvas.clientWidth || 1, this.height || canvas.clientHeight || 1);
             this.lineMaterials.push(material);
             const lines = new LineSegments2(geometry, material);
+            lines.userData.cadKind = "stroke";
             (this.groups.get(batch.layer) || this.scene).add(lines);
           }
           // TrueType glyph runs are separate from SHX stroke geometry.
@@ -376,7 +377,7 @@
             if (!o.isMesh && !o.isLineSegments) return;
             if (o.userData?.cadKind === "glyph") glyphObjects++;
             else if (o.userData?.cadKind === "fill") { fillObjects++; surfaceObjects++; }
-            else if (o.isLineSegments) lineObjects++;
+            else if (o.userData?.cadKind === "stroke" || o.isLineSegments) lineObjects++;
             else surfaceObjects++;
           });
           return [s.strokes||0,s.fills||0,s.glyphs||0,s.pictures||0,s.fallbacks||0,s.skipped||0,lineObjects,fillObjects,glyphObjects+surfaceObjects];

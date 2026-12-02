@@ -45,12 +45,28 @@ try {
   console.log("WEBGPU ENV " + JSON.stringify(gpuEnvironment));
   for (const drawing of drawings) {
     const name = path.basename(drawing);
+    console.log(`OPEN ${name}`);
     await page.locator("#file").setInputFiles(drawing);
-    await page.waitForFunction(() => {
-      const status = document.querySelector("#status")?.textContent || "";
-      return status.includes("已打开") || status.includes("图纸打开失败");
-    }, null, { timeout: 180000 });
-    const status = await page.locator("#status").textContent();
+    const deadline = Date.now() + 180000;
+    let lastStatus = "";
+    let lastReportAt = 0;
+    let status = "";
+    while (Date.now() < deadline) {
+      status = (await page.locator("#status").textContent()) || "";
+      if (status !== lastStatus) {
+        console.log(`STATE ${name}: ${status}`);
+        lastStatus = status;
+        lastReportAt = Date.now();
+      } else if (Date.now() - lastReportAt >= 10000) {
+        console.log(`WAIT ${name}: ${status}`);
+        lastReportAt = Date.now();
+      }
+      if (status.includes("已打开") || status.includes("图纸打开失败")) break;
+      await page.waitForTimeout(1000);
+    }
+    if (!status.includes("已打开") && !status.includes("图纸打开失败")) {
+      throw new Error(`${name}: viewer timed out; current status="${status}"; browserErrors=${JSON.stringify(pageErrors)}`);
+    }
     if (!status.includes("已打开")) throw new Error(`${name}: ${status}`);
     const stats = await page.evaluate(() => ({ ...(window.viewerDiagnostics?.() ?? {}), canvas: (() => { const c=document.querySelector("#canvas"),r=c.getBoundingClientRect(); return {width:c.width,height:c.height,cssWidth:r.width,cssHeight:r.height,dpr:devicePixelRatio}; })() }));
     console.log(`SCENE ${name}: ${JSON.stringify(stats)}`);

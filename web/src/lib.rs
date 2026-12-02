@@ -962,6 +962,12 @@ pub fn compiled_scene_json() -> Result<String, JsValue> {
                 "opacity": g.opacity
             })
         }).collect();
+        let fonts: Vec<_> = scene.fonts.iter().map(|(name, bytes)| {
+            serde_json::json!({
+                "name": name,
+                "bytes": bytes.as_ref()
+            })
+        }).collect();
         let bounds = scene.bounds_min_max().map(|(a,b)| {
             serde_json::json!({"min":[a.x,a.y,a.z],"max":[b.x,b.y,b.z]})
         });
@@ -969,6 +975,7 @@ pub fn compiled_scene_json() -> Result<String, JsValue> {
             "strokes": strokes,
             "fills": fills,
             "glyphs": glyphs,
+            "fonts": fonts,
             "bounds": bounds,
             "stats": {
                 "strokes": scene.strokes.len(),

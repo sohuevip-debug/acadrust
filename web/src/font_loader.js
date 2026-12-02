@@ -167,7 +167,7 @@ export class CadFontLoader {
     }
 
     // Register the complete font set before compiling the first visible frame.
-    if (loaded) viewer.apply_font_resources();
+    viewer.apply_font_resources();
     const resources = viewer.font_resource_report();
     const parsed = [];
     for (let i = 0; i + 4 < resources.length; i += 5) {

@@ -959,7 +959,7 @@ mod table_render_tests {
 
     #[test]
     fn bottom_up_table_uses_lower_left_insertion_point() {
-        let mut table = Table::new(Vector3::ZERO, 1, 2);
+        let mut table = Table::new(Vector3::ZERO, 2, 1);
         table.set_uniform_row_height(1.0);
         table.set_cell_text(0, 0, "bottom row");
         table.set_cell_text(1, 0, "top row");

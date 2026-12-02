@@ -17,6 +17,7 @@ fn js_error(error: impl std::fmt::Display) -> JsValue {
 
 thread_local! {
     static PENDING_DOCUMENT: RefCell<Option<CadDocument>> = const { RefCell::new(None) };
+    static PENDING_COMPILED: RefCell<Option<(CadDocument, CompileOptions, Scene)>> = const { RefCell::new(None) };
 }
 
 /// A persistent browser viewer. The document and GPU resources stay alive so
@@ -698,14 +699,32 @@ pub fn parse_document_from_file(bytes: Vec<u8>, file_name: String) -> Result<usi
     Ok(entity_count)
 }
 
-/// Compile the pending parsed document and attach it to the supplied canvas.
+/// Compile the pending parsed document, without initializing WebGL.
 #[wasm_bindgen]
-pub async fn create_viewer_from_parsed(canvas: HtmlCanvasElement) -> Result<Viewer, JsValue> {
+pub fn compile_pending_document() -> Result<usize, JsValue> {
     let document = PENDING_DOCUMENT.with(|slot| slot.borrow_mut().take())
         .ok_or_else(|| js_error("没有可编译的图纸，请重新打开文件"))?;
     let options = CompileOptions::default();
     let scene = compile(&document, &options);
+    let primitive_count = scene.strokes.len() + scene.fills.len()
+        + scene.glyphs.len() + scene.pictures.len();
+    PENDING_COMPILED.with(|slot| *slot.borrow_mut() = Some((document, options, scene)));
+    Ok(primitive_count)
+}
+
+/// Initialize WebGL2 and upload an already-compiled scene to the canvas.
+#[wasm_bindgen]
+pub async fn create_viewer_from_compiled(canvas: HtmlCanvasElement) -> Result<Viewer, JsValue> {
+    let (document, options, scene) = PENDING_COMPILED.with(|slot| slot.borrow_mut().take())
+        .ok_or_else(|| js_error("没有已编译的图形，请重新打开文件"))?;
     Viewer::from_parts(canvas, document, options, scene).await
+}
+
+/// Backwards-compatible combined entry point.
+#[wasm_bindgen]
+pub async fn create_viewer_from_parsed(canvas: HtmlCanvasElement) -> Result<Viewer, JsValue> {
+    compile_pending_document()?;
+    create_viewer_from_compiled(canvas).await
 }
 
 /// Create a persistent viewer from a DWG or DXF byte buffer, selected by file name.

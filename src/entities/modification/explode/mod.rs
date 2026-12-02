@@ -457,10 +457,10 @@ fn explode_table(table: &Table) -> Vec<EntityType> {
             let mut boundary = BoundaryPath::external();
             boundary.add_edge(BoundaryEdge::Polyline(PolylineEdge::new(
                 vec![
-                    Vector2::new(base_x + x[column_index], base_y - y[row_index]),
-                    Vector2::new(base_x + x[column_end + 1], base_y - y[row_index]),
-                    Vector2::new(base_x + x[column_end + 1], base_y - y[row_end + 1]),
                     Vector2::new(base_x + x[column_index], base_y - y[row_end + 1]),
+                    Vector2::new(base_x + x[column_end + 1], base_y - y[row_end + 1]),
+                    Vector2::new(base_x + x[column_end + 1], base_y - y[row_index]),
+                    Vector2::new(base_x + x[column_index], base_y - y[row_index]),
                 ],
                 true,
             )));
@@ -519,11 +519,11 @@ fn explode_table(table: &Table) -> Vec<EntityType> {
                 });
             if inside_merge { continue; }
             let (row_index, edge) = if boundary == 0 {
-                (0, CellEdgeFlags::BOTTOM)
+                (0, CellEdgeFlags::TOP)
             } else if boundary == table.rows.len() {
-                (boundary - 1, CellEdgeFlags::TOP)
+                (boundary - 1, CellEdgeFlags::BOTTOM)
             } else {
-                (boundary - 1, CellEdgeFlags::TOP)
+                (boundary - 1, CellEdgeFlags::BOTTOM)
             };
             let row = &table.rows[row_index];
             let cell = row.cells.get(column_index);

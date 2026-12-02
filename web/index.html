@@ -120,6 +120,10 @@
         new URL(`./pkg/acadrust_wasm_viewer.js?v=${pkgVersion}`, import.meta.url)
       );
 
+        const cadSrgbToLinear = (byte) => {
+          const c = Math.max(0, Math.min(255, Number(byte) || 0)) / 255;
+          return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+        };
       class ThreeCadViewer {
         constructor(canvas, data, fontReport) {
           this.canvas = canvas;
@@ -127,6 +131,11 @@
           this.fontReport = fontReport || [];
           this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: "high-performance" });
           this.renderer.setPixelRatio(1);
+          // CAD ACI/TrueColor values are sRGB bytes. BufferGeometry vertex
+          // attributes are interpreted as linear RGB by Three.js; explicitly
+          // convert them so displayed pixels match the source CAD colors.
+          this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+          this.renderer.toneMapping = THREE.NoToneMapping;
           this.renderer.setClearColor(0x000000, 1);
           this.scene = new THREE.Scene();
           this.scene.background = new THREE.Color(0x000000);
@@ -147,7 +156,7 @@
               const c = fill.vertex_rgb && fill.vertex_rgb.length === fill.points.length
                 ? fill.vertex_rgb[i] : fill.rgb;
               batch.positions.push(p[0],p[1],p[2]);
-              batch.colors.push(c[0]/255,c[1]/255,c[2]/255);
+              batch.colors.push(cadSrgbToLinear(c[0]),cadSrgbToLinear(c[1]),cadSrgbToLinear(c[2]));
             }
           }
           for (const batch of fillBatches.values()) {
@@ -169,7 +178,7 @@
             for (let i = 0; i < segmentCount; i++) {
               const a = pts[i % pts.length], b = pts[(i + 1) % pts.length];
               batch.positions.push(a[0],a[1],a[2],b[0],b[1],b[2]);
-              for (let n = 0; n < 2; n++) batch.colors.push(stroke.rgb[0]/255,stroke.rgb[1]/255,stroke.rgb[2]/255);
+              for (let n = 0; n < 2; n++) batch.colors.push(cadSrgbToLinear(stroke.rgb[0]),cadSrgbToLinear(stroke.rgb[1]),cadSrgbToLinear(stroke.rgb[2]));
             }
           }
           for (const batch of strokeBatches.values()) {

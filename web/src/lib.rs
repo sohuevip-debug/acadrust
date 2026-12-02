@@ -704,7 +704,10 @@ pub fn parse_document_from_file(bytes: Vec<u8>, file_name: String) -> Result<usi
 pub fn compile_pending_document() -> Result<usize, JsValue> {
     let document = PENDING_DOCUMENT.with(|slot| slot.borrow_mut().take())
         .ok_or_else(|| js_error("没有可编译的图纸，请重新打开文件"))?;
-    let options = CompileOptions::default();
+    let mut options = CompileOptions::default();
+    // Keep pathological drawings responsive in the browser. The renderer
+    // records VERTEX_BUDGET_EXCEEDED when this limit is reached.
+    options.max_vertices = Some(500_000);
     let scene = compile(&document, &options);
     let primitive_count = scene.strokes.len() + scene.fills.len()
         + scene.glyphs.len() + scene.pictures.len();

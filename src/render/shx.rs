@@ -895,8 +895,8 @@ mod tests {
             }),
             baseline_ink_padding: 0.0,
             unifont: false,
-unifont_baseline_origin: false,
-unicode: false,
+            unifont_baseline_origin: false,
+            unicode: false,
         };
         assert!((detect_bigfont_baseline_ink_padding(&font) - 10.0).abs() < 1e-9);
     }
@@ -914,8 +914,8 @@ unicode: false,
             }),
             baseline_ink_padding: 0.0,
             unifont: false,
-unifont_baseline_origin: false,
-unicode: false,
+            unifont_baseline_origin: false,
+            unicode: false,
         };
         assert_eq!(detect_bigfont_baseline_ink_padding(&font), 0.0);
         font.bigfont = None;

@@ -586,7 +586,7 @@ fn interpret(font: &ShapeFont, codes: &[i16], depth: u32, vertical_text: bool) -
 /// stack with the calling glyph. In particular gbcbig's 0x8E and 0x8F
 /// routines establish and restore the scale around each CJK glyph.
 /// Execute a UNIFONT subshape in its own interpreter state, inheriting
-/// only the parent's pen visibility and scale. UNIFONT subshapes are inserted
+/// the parent's scale; their local pen state is restored on return. UNIFONT subshapes are inserted
 /// at the current point and return their endpoint to the parent; their stack,
 /// local pen toggles and scale changes must not leak into the parent program.
 fn interpret_unifont_subshape(
@@ -620,22 +620,23 @@ fn interpret_unifont_subshape(
         &mut child_strokes, &mut child_current,
     );
     finish(&mut child_current, &mut child_strokes);
-    if child_strokes.is_empty() {
-        return;
-    }
 
-    finish(current, strokes);
-    for mut chain in child_strokes {
-        for point in &mut chain {
-            *point = origin + *point * parent_scale;
-        }
-        if chain.len() >= 2 {
-            strokes.push(chain);
+    // A subshape is also a pen movement: even a glyph with no drawable
+    // strokes must return its endpoint to the parent program.
+    if !child_strokes.is_empty() {
+        finish(current, strokes);
+        for mut chain in child_strokes {
+            for point in &mut chain {
+                *point = origin + *point * parent_scale;
+            }
+            if chain.len() >= 2 {
+                strokes.push(chain);
+            }
         }
     }
     parent.x = origin.x + child.x * parent_scale;
     parent.y = origin.y + child.y * parent_scale;
-    if parent.down {
+    if parent.down && !current.is_empty() {
         current.push(Vector2::new(parent.x, parent.y));
     }
 }
@@ -956,7 +957,7 @@ fn skip_command(
                     0
                 }
             } else if unicode {
-                // Two-byte little-endian Unicode shape number.
+                // Two-byte big-endian UNIFONT shape number.
                 2
             } else {
                 // One-byte subshape number.

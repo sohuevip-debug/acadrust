@@ -188,6 +188,52 @@
             const material = new THREE.LineBasicMaterial({ vertexColors: true, transparent: batch.opacity < 1, opacity: batch.opacity, depthTest: false });
             (this.groups.get(batch.layer) || this.scene).add(new THREE.LineSegments(geometry, material));
           }
+          // TrueType glyph runs are separate from SHX stroke geometry.
+          // Render them as transparent canvas textures so they are not silently omitted.
+          for (const glyph of data.glyphs || []) {
+            if (!glyph.text || !glyph.anchor || !(glyph.height > 0)) continue;
+            const probe = document.createElement("canvas");
+            const ctx = probe.getContext("2d");
+            const px = 192;
+            const family = /simplex|txt|romans|romand|gothic/i.test(glyph.font || "")
+              ? "Arial, sans-serif" : "Arial, sans-serif";
+            ctx.font = `${px}px ${family}`;
+            const metrics = ctx.measureText(glyph.text);
+            const pad = 12;
+            const texW = Math.max(32, Math.ceil(metrics.width + pad * 2));
+            const texH = 256;
+            probe.width = texW;
+            probe.height = texH;
+            const draw = probe.getContext("2d");
+            draw.clearRect(0, 0, texW, texH);
+            draw.font = `${px}px ${family}`;
+            draw.textBaseline = "alphabetic";
+            draw.fillStyle = `rgba(${glyph.rgb[0]},${glyph.rgb[1]},${glyph.rgb[2]},${glyph.opacity ?? 1})`;
+            draw.fillText(glyph.text, pad, 202);
+            const texture = new THREE.CanvasTexture(probe);
+            texture.colorSpace = THREE.SRGBColorSpace;
+            texture.minFilter = THREE.LinearFilter;
+            texture.magFilter = THREE.LinearFilter;
+            const worldH = glyph.height;
+            const worldW = Math.max(worldH * 0.12, (metrics.width / px) * worldH * (glyph.width_factor || 1));
+            const ax = glyph.axis_x || [Math.cos(glyph.rotation || 0), Math.sin(glyph.rotation || 0), 0];
+            const ay = glyph.axis_y || [-Math.sin(glyph.rotation || 0), Math.cos(glyph.rotation || 0), 0];
+            const a = glyph.anchor;
+            const hAlign = glyph.horizontal || 0;
+            const shift = hAlign === 1 ? -worldW / 2 : hAlign === 2 ? -worldW : 0;
+            const x0 = shift, x1 = shift + worldW;
+            const y0 = -worldH * 0.22, y1 = worldH * 0.78;
+            const point = (x, y) => [a[0] + ax[0]*x + ay[0]*y, a[1] + ax[1]*x + ay[1]*y, a[2] + ax[2]*x + ay[2]*y];
+            const positions = [...point(x0,y0), ...point(x1,y0), ...point(x1,y1), ...point(x0,y1)];
+            const geometry = new THREE.BufferGeometry();
+            geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions,3));
+            geometry.setAttribute("uv", new THREE.Float32BufferAttribute([0,0, 1,0, 1,1, 0,1],2));
+            geometry.setIndex([0,1,2,0,2,3]);
+            const material = new THREE.MeshBasicMaterial({ map:texture, transparent:true, opacity:1, side:THREE.DoubleSide, depthTest:false, depthWrite:false });
+            const layer = glyph.layer || "0";
+            if (!this.groups.has(layer)) { const group = new THREE.Group(); group.name=layer; this.groups.set(layer,group); this.layers.push(layer); this.scene.add(group); }
+            this.groups.get(layer).add(new THREE.Mesh(geometry,material));
+          }
           this.width = Math.max(1, canvas.width); this.height = Math.max(1, canvas.height);
           this.resize(this.width, this.height);
           this.fit();

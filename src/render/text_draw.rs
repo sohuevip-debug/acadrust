@@ -90,31 +90,17 @@ fn normalized_glyph(
 ) -> (Vec<Vec<Vector2>>, f64) {
     let (mut strokes, advance) = font.glyph_with_orientation(number, vertical_text);
 
-    // BIGFONT interpreters may already expand the 0x8E/0x8F cell routines
-    // into near-em-sized stroke coordinates, while the header's "above"
-    // metric remains the native 64-unit cell height. Scaling those strokes
-    // by target_above / font.above() a second time collapses CJK glyphs into
-    // tiny dots. Normalize visible ink by its measured height instead.
-    let (min_y, max_y) = strokes
-        .iter()
-        .flatten()
-        .fold((f64::INFINITY, f64::NEG_INFINITY), |(min_y, max_y), point| {
-            (min_y.min(point.y), max_y.max(point.y))
-        });
-    let ink_height = max_y - min_y;
-    let stroke_scale = if ink_height.is_finite() && ink_height > 1e-9 {
-        target_above / ink_height
-    } else {
-        target_above / font.above().max(1e-9)
-    };
+    // The cell interpreter can emit strokes in a coordinate range that is
+    // smaller than the SHX header metric. Use a font-wide median body-glyph
+    // height so short punctuation remains short and narrow glyphs stay narrow.
+    let stroke_scale = target_above / font.ink_em_height().max(1e-9);
     for stroke in &mut strokes {
         for point in stroke {
             *point = *point * stroke_scale;
         }
     }
 
-    // The pen advance is still expressed in the font's native cell units;
-    // unlike the already-expanded stroke geometry, it must use header metrics.
+    // Cell advance remains in the native BigFont header coordinate system.
     let advance_scale = target_above / font.above().max(1e-9);
     (strokes, advance * advance_scale)
 }

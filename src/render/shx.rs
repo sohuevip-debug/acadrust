@@ -285,18 +285,20 @@ pub(super) fn parse_shx(data: &[u8]) -> Option<ShapeFont> {
         }
         let record = &rest[offset..offset + length];
         offset += length;
-        let name_end = record
-            .iter()
-            .position(|byte| *byte == 0)
-            .unwrap_or(record.len());
-        let name = String::from_utf8_lossy(&record[..name_end]).into_owned();
-        let codes = if name_end < record.len() {
-            record[name_end + 1..]
-                .iter()
-                .map(|byte| *byte as i16)
-                .collect()
+        // Shape #0 is the raw font-info block. Unlike ordinary glyphs it
+        // must not be split at NUL: its CR/LF terminator is followed by
+        // baseUp, baseDown and the font-mode byte.
+        let (name, codes) = if number == 0 {
+            (String::new(), record.iter().map(|byte| *byte as i16).collect())
         } else {
-            Vec::new()
+            let name_end = record.iter().position(|byte| *byte == 0).unwrap_or(record.len());
+            let name = String::from_utf8_lossy(&record[..name_end]).into_owned();
+            let codes = if name_end < record.len() {
+                record[name_end + 1..].iter().map(|byte| *byte as i16).collect()
+            } else {
+                Vec::new()
+            };
+            (name, codes)
         };
         if !name.is_empty() {
             names.insert(name.to_ascii_uppercase(), number);
@@ -977,7 +979,7 @@ mod tests {
         let mut data = b"AutoCAD-86 shapes 1.0\r\n".to_vec();
         data.push(0x1a);
         data.extend_from_slice(&2_u16.to_le_bytes());
-        let info = [0, b'T', b'e', b's', b't', b' ', b'f', b'o', b'n', b't', 13, 33, 7, 2];
+        let info = [b'T', b'e', b's', b't', b' ', b'f', b'o', b'n', b't', 13, 33, 7, 2];
         data.extend_from_slice(&0_u16.to_le_bytes());
         data.extend_from_slice(&(info.len() as u16).to_le_bytes());
         data.extend_from_slice(&info);

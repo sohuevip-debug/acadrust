@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::cell::RefCell;
 use std::io::Cursor;
 
 use acadrust::render::{
@@ -12,6 +13,10 @@ use web_sys::HtmlCanvasElement;
 
 fn js_error(error: impl std::fmt::Display) -> JsValue {
     JsValue::from_str(&error.to_string())
+}
+
+thread_local! {
+    static PENDING_DOCUMENT: RefCell<Option<CadDocument>> = const { RefCell::new(None) };
 }
 
 /// A persistent browser viewer. The document and GPU resources stay alive so
@@ -673,6 +678,34 @@ pub async fn render_dwg(canvas: HtmlCanvasElement, bytes: Vec<u8>) -> Result<(),
 #[wasm_bindgen]
 pub async fn create_viewer(canvas: HtmlCanvasElement, bytes: Vec<u8>) -> Result<Viewer, JsValue> {
     Viewer::create_inner(canvas, bytes).await
+}
+
+/// Parse a DWG or DXF file without compiling its display scene.
+/// The document is held until create_viewer_from_parsed is called.
+#[wasm_bindgen]
+pub fn parse_document_from_file(bytes: Vec<u8>, file_name: String) -> Result<usize, JsValue> {
+    let extension = file_name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    let document = match extension.as_str() {
+        "dxf" => {
+            let reader = acadrust::DxfReader::from_reader(Cursor::new(bytes)).map_err(js_error)?;
+            reader.read().map_err(js_error)?
+        }
+        "dwg" => DwgReader::from_stream(Cursor::new(bytes)).read().map_err(js_error)?,
+        _ => return Err(js_error(format!("目前仅支持 DWG / DXF 二维图纸，不支持 .{extension}"))),
+    };
+    let entity_count = document.entities().count();
+    PENDING_DOCUMENT.with(|slot| *slot.borrow_mut() = Some(document));
+    Ok(entity_count)
+}
+
+/// Compile the pending parsed document and attach it to the supplied canvas.
+#[wasm_bindgen]
+pub async fn create_viewer_from_parsed(canvas: HtmlCanvasElement) -> Result<Viewer, JsValue> {
+    let document = PENDING_DOCUMENT.with(|slot| slot.borrow_mut().take())
+        .ok_or_else(|| js_error("没有可编译的图纸，请重新打开文件"))?;
+    let options = CompileOptions::default();
+    let scene = compile(&document, &options);
+    Viewer::from_parts(canvas, document, options, scene).await
 }
 
 /// Create a persistent viewer from a DWG or DXF byte buffer, selected by file name.

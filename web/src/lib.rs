@@ -18,17 +18,17 @@ fn js_error(error: impl std::fmt::Display) -> JsValue {
 thread_local! {
     static PENDING_DOCUMENT: RefCell<Option<CadDocument>> = const { RefCell::new(None) };
     static PENDING_COMPILED: RefCell<Option<(CadDocument, CompileOptions, Scene)>> = const { RefCell::new(None) };
-    static VIEWER_INIT_STAGE: RefCell<String> = const { RefCell::new("等待初始化".to_string()) };
+    static VIEWER_INIT_STAGE: RefCell<&'static str> = const { RefCell::new("等待初始化") };
 }
 
-fn set_viewer_init_stage(stage: &str) {
-    VIEWER_INIT_STAGE.with(|value| *value.borrow_mut() = stage.to_string());
+fn set_viewer_init_stage(stage: &'static str) {
+    VIEWER_INIT_STAGE.with(|value| *value.borrow_mut() = stage);
 }
 
 /// Current WebGL2 initialization sub-stage, readable while async initialization is pending.
 #[wasm_bindgen]
 pub fn viewer_init_stage() -> String {
-    VIEWER_INIT_STAGE.with(|value| value.borrow().clone())
+    VIEWER_INIT_STAGE.with(|value| (*value.borrow()).to_string())
 }
 
 /// A persistent browser viewer. The document and GPU resources stay alive so

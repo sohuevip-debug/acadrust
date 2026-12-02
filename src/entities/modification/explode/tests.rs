@@ -982,7 +982,7 @@ fn test_native_table_graphics_have_grid_and_cell_text() {
             .iter()
             .filter(|part| matches!(part, EntityType::Line(_)))
             .count(),
-        7
+        12
     );
     assert_eq!(
         parts

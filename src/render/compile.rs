@@ -273,8 +273,8 @@ impl FaceFont {
                 }
                 let character = ch.to_string();
                 for (font, encoding) in big_fonts {
-                    let bytes = encoding.encode(&character).0;
-                    if bytes.len() == 2 {
+                    let (bytes, _, had_errors) = encoding.encode(&character);
+                    if !had_errors && bytes.len() == 2 {
                         let number = u16::from_be_bytes([bytes[0], bytes[1]]);
                         if font.contains_number(number) {
                             return font.glyph(number).1 * primary.above() / font.above();

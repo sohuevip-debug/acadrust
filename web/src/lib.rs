@@ -982,6 +982,7 @@ pub fn compiled_scene_json() -> Result<String, JsValue> {
             "glyphs": glyphs,
             "fonts": fonts,
             "bounds": bounds,
+            "model_lineweight_px_per_mm": scene.model_lineweight_px_per_mm,
             "stats": {
                 "strokes": scene.strokes.len(),
                 "fills": scene.fills.len(),

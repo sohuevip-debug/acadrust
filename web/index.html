@@ -174,6 +174,7 @@
           this._center=[(min[0]+max[0])/2,(min[1]+max[1])/2];
           this._span=Math.max(h,w/(this.width/this.height))*1.08;
           this.camera.position.set(this._center[0],this._center[1],1000);
+          this.camera.lookAt(this._center[0],this._center[1],0);
           this.camera.zoom=1; this.camera.rotation.z=0; this.updateProjection(); this.render();
         }
         home(){ this.fit(); }
@@ -196,6 +197,7 @@
         roll(radians){ this.camera.rotation.z += radians; this.render(); }
         rotate_at(radians){ this.roll(radians); }
         screen_to_view_plane(x,y) {
+          this.camera.updateMatrixWorld(true);
           const v=new THREE.Vector3((x/this.width)*2-1,1-(y/this.height)*2,0);
           v.unproject(this.camera); return [v.x,v.y,0];
         }
@@ -493,13 +495,14 @@
           await new Promise(resolve => requestAnimationFrame(resolve));
           const compileStartedAt = performance.now();
           const loadedFonts = await installAutomaticFonts(fontBridge);
-          const primitiveCount = JSON.parse(compiled_scene_json()).stats;
+          const sceneData = JSON.parse(compiled_scene_json());
+          const primitiveCount = sceneData.stats;
           const compileDurationMs = Math.round(performance.now() - compileStartedAt);
           if (serial !== loadSerial) return;
-          setStatus(`图形编译完成（${Object.values(primitiveCount).reduce((a,b)=>a+b,0)} 个统计项），正在启动 Three.js WebGL2…`);
+          const displayCount = (primitiveCount.strokes||0)+(primitiveCount.fills||0)+(primitiveCount.glyphs||0)+(primitiveCount.pictures||0);
+          setStatus(`图形编译完成（${displayCount} 个显示图元），正在启动 Three.js WebGL2…`);
           await new Promise(resolve => requestAnimationFrame(resolve));
           const gpuStartedAt = performance.now();
-          const sceneData = JSON.parse(compiled_scene_json());
           pendingViewer = new ThreeCadViewer(canvas, sceneData, pending_font_resource_report());
           const gpuDurationMs = Math.round(performance.now() - gpuStartedAt);
           if (serial !== loadSerial) { disposeViewer(pendingViewer); return; }

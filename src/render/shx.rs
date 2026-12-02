@@ -1023,7 +1023,7 @@ mod tests {
         // Draw a parent stroke, insert child #3, then continue drawing.
         let (strokes, advance) = interpret(
             &font,
-            &[1, 8, 10, 0, 7, 3, 0, 8, 10, 0, 0],
+            &[1, 8, 10, 0, 7, 0, 3, 8, 10, 0, 0],
             0,
             false,
         );

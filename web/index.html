@@ -136,24 +136,45 @@
           this.groups = new Map();
           this.layers = [...new Set([...(data.strokes || []).map(x => x.layer), ...(data.fills || []).map(x => x.layer)])].sort();
           this.layers.forEach(name => { const g = new THREE.Group(); g.name = name; this.groups.set(name, g); this.scene.add(g); });
+          const fillBatches = new Map();
           for (const fill of data.fills || []) {
-            const positions = fill.points.flat();
-            if (!positions.length) continue;
-            const geometry = new THREE.BufferGeometry();
-            geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-            const color = new THREE.Color().setRGB(fill.rgb[0]/255, fill.rgb[1]/255, fill.rgb[2]/255);
-            const material = new THREE.MeshBasicMaterial({ color, transparent: fill.opacity < 1, opacity: fill.opacity, side: THREE.DoubleSide, depthWrite: false });
-            const mesh = new THREE.Mesh(geometry, material);
-            (this.groups.get(fill.layer) || this.scene).add(mesh);
+            if (!fill.points?.length) continue;
+            const key = `${fill.layer}| ${fill.opacity} | ${fill.background}`;
+            let batch = fillBatches.get(key);
+            if (!batch) { batch = { layer: fill.layer, opacity: fill.opacity, background: fill.background, positions: [], colors: [] }; fillBatches.set(key, batch); }
+            for (const p of fill.points) {
+              batch.positions.push(p[0],p[1],p[2]);
+              batch.colors.push(fill.rgb[0]/255,fill.rgb[1]/255,fill.rgb[2]/255);
+            }
           }
+          for (const batch of fillBatches.values()) {
+            const geometry = new THREE.BufferGeometry();
+            geometry.setAttribute("position", new THREE.Float32BufferAttribute(batch.positions, 3));
+            geometry.setAttribute("color", new THREE.Float32BufferAttribute(batch.colors, 3));
+            const material = new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true, transparent: batch.opacity < 1, opacity: batch.opacity, side: THREE.DoubleSide, depthWrite: false });
+            (this.groups.get(batch.layer) || this.scene).add(new THREE.Mesh(geometry, material));
+          }
+
+          const strokeBatches = new Map();
           for (const stroke of data.strokes || []) {
-            const pts = stroke.points.slice();
-            if (stroke.closed && pts.length > 2) pts.push(pts[0]);
+            const pts = stroke.points || [];
             if (pts.length < 2) continue;
-            const geometry = new THREE.BufferGeometry().setFromPoints(pts.map(p => new THREE.Vector3(p[0], p[1], p[2])));
-            const material = new THREE.LineBasicMaterial({ color: new THREE.Color().setRGB(stroke.rgb[0]/255, stroke.rgb[1]/255, stroke.rgb[2]/255), transparent: stroke.opacity < 1, opacity: stroke.opacity, depthTest: false });
-            const line = new THREE.Line(geometry, material);
-            (this.groups.get(stroke.layer) || this.scene).add(line);
+            const key = `${stroke.layer}| ${stroke.opacity}`;
+            let batch = strokeBatches.get(key);
+            if (!batch) { batch = { layer: stroke.layer, opacity: stroke.opacity, positions: [], colors: [] }; strokeBatches.set(key, batch); }
+            const segmentCount = pts.length - 1 + (stroke.closed ? 1 : 0);
+            for (let i = 0; i < segmentCount; i++) {
+              const a = pts[i % pts.length], b = pts[(i + 1) % pts.length];
+              batch.positions.push(a[0],a[1],a[2],b[0],b[1],b[2]);
+              for (let n = 0; n < 2; n++) batch.colors.push(stroke.rgb[0]/255,stroke.rgb[1]/255,stroke.rgb[2]/255);
+            }
+          }
+          for (const batch of strokeBatches.values()) {
+            const geometry = new THREE.BufferGeometry();
+            geometry.setAttribute("position", new THREE.Float32BufferAttribute(batch.positions, 3));
+            geometry.setAttribute("color", new THREE.Float32BufferAttribute(batch.colors, 3));
+            const material = new THREE.LineBasicMaterial({ vertexColors: true, transparent: batch.opacity < 1, opacity: batch.opacity, depthTest: false });
+            (this.groups.get(batch.layer) || this.scene).add(new THREE.LineSegments(geometry, material));
           }
           this.width = Math.max(1, canvas.width); this.height = Math.max(1, canvas.height);
           this.resize(this.width, this.height);

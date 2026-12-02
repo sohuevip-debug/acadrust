@@ -93,7 +93,8 @@
       const {
         default: init,
         parse_document_from_file,
-        create_viewer_from_parsed,
+        compile_pending_document,
+        create_viewer_from_compiled,
       } = await import(
         new URL(`./pkg/acadrust_wasm_viewer.js?v=${pkgVersion}`, import.meta.url)
       );
@@ -354,10 +355,16 @@
           setStatus(`读取完成（${entityCount} 个实体），正在编译图形…`);
           await new Promise(resolve => requestAnimationFrame(resolve));
           const compileStartedAt = performance.now();
-          pendingViewer = await create_viewer_from_parsed(canvas);
+          const primitiveCount = compile_pending_document();
           const compileDurationMs = Math.round(performance.now() - compileStartedAt);
+          if (serial !== loadSerial) return;
+          setStatus(`图形编译完成（${primitiveCount} 个图元，${(compileDurationMs / 1000).toFixed(2)} 秒），正在初始化 WebGL2…`);
+          await new Promise(resolve => requestAnimationFrame(resolve));
+          const gpuStartedAt = performance.now();
+          pendingViewer = await create_viewer_from_compiled(canvas);
+          const gpuDurationMs = Math.round(performance.now() - gpuStartedAt);
           if (serial !== loadSerial) { disposeViewer(pendingViewer); return; }
-          setStatus(`正在匹配 SHX 字体…`);
+          setStatus(`WebGL2 初始化完成（${(gpuDurationMs / 1000).toFixed(2)} 秒），正在匹配 SHX 字体…`);
           const loadedFonts = await installAutomaticFonts(pendingViewer);
           if (serial !== loadSerial) { disposeViewer(pendingViewer); return; }
           const layout = populateLayouts(pendingViewer.layout_names(), preferredLayout);
@@ -378,7 +385,7 @@
             .map(font => `${font.name} ${font.status === "parsed" ? `解析 ${font.shapes} 字形，中文样本命中 ${font.sampleHits}/12` : "解析失败"}`);
           const fontSummary = `SHX 下载 ${loadedFonts.loaded} 个，未匹配 ${loadedFonts.missing.length} 个，失败 ${loadedFonts.failed.length} 个`;
           const bigFontSummary = bigFontChecks.length ? `；BigFont：${bigFontChecks.join("；")}` : "；未取得可用 BigFont";
-          setStatus(`${drawing.name} 已打开${layout === "Model" ? "" : `（布局 ${layout}）`}，读取 ${(parseDurationMs / 1000).toFixed(1)} 秒，编译 ${(compileDurationMs / 1000).toFixed(1)} 秒，${fontSummary}${bigFontSummary}`);
+          setStatus(`${drawing.name} 已打开${layout === "Model" ? "" : `（布局 ${layout}）`}，读取 ${(parseDurationMs / 1000).toFixed(1)} 秒，编译 ${(compileDurationMs / 1000).toFixed(1)} 秒，WebGL2 ${(gpuDurationMs / 1000).toFixed(1)} 秒，${fontSummary}${bigFontSummary}`);
         } catch (error) {
           disposeViewer(pendingViewer);
           if (serial === loadSerial) {

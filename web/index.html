@@ -123,6 +123,7 @@
         compile_pending_document,
         compiled_scene_json,
         pending_text_style_info,
+        pending_text_style_usage,
         pending_add_font_resource,
         pending_add_font_alias,
         pending_font_resource_report,
@@ -656,6 +657,12 @@
           const parseStartedAt = performance.now();
           setStatus(`正在读取 ${drawing.name}…`);
           const entityCount = parse_document_from_file(bytes, drawing.name);
+          const rawTextStyles = pending_text_style_info();
+          const textStyles = [];
+          for (let i = 0; i + 4 < rawTextStyles.length; i += 5) {
+            textStyles.push({ name: rawTextStyles[i], font: rawTextStyles[i + 1], bigFont: rawTextStyles[i + 2], trueType: rawTextStyles[i + 3], isShape: rawTextStyles[i + 4] === "true" });
+          }
+          const textStyleUsage = pending_text_style_usage();
           const parseDurationMs = Math.round(performance.now() - parseStartedAt);
           if (serial !== loadSerial) return;
           setStatus(`读取完成（${entityCount} 个实体），正在匹配 SHX 字体…`);
@@ -680,7 +687,7 @@
           window.viewerDiagnostics = () => {
             const s = viewer.render_stats();
             const fonts = viewer.font_resource_report();
-            return { strokes:s[0], fills:s[1], glyphs:s[2], pictures:s[3], fallbacks:s[4], skipped:s[5], gpuStrokes:s[6], gpuFills:s[7], gpuSurfaces:s[8], fonts };
+            return { strokes:s[0], fills:s[1], glyphs:s[2], pictures:s[3], fallbacks:s[4], skipped:s[5], gpuStrokes:s[6], gpuFills:s[7], gpuSurfaces:s[8], fonts, textStyles, textStyleUsage };
           };
           pendingViewer = null;
           refreshLayers();

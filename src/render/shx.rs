@@ -346,6 +346,25 @@ fn parse_bigfont(data: &[u8], content_start: usize) -> Option<ShapeFont> {
     Some(font)
 }
 
+fn consider_bigfont_baseline_sample(
+    font: &ShapeFont,
+    code: u16,
+    max_body_min_y: f64,
+    samples: &mut Vec<f64>,
+    seen: &mut std::collections::HashSet<u16>,
+) {
+    if samples.len() >= 48 || code <= 0xff || !seen.insert(code) {
+        return;
+    }
+    let Some(shape) = font.shapes.get(&code) else { return; };
+    let (strokes, _) = interpret(font, &shape.codes, 0, false);
+    let min_y = strokes.iter().flatten().map(|point| point.y)
+        .fold(f64::INFINITY, f64::min);
+    if min_y.is_finite() && min_y > 0.0 && min_y <= max_body_min_y {
+        samples.push(min_y);
+    }
+}
+
 /// Port of @mlightcad/shx-parser's BIGFONT baseline-ink-padding detection.
 /// Only fonts without a descender band are sampled; top-zone punctuation is
 /// excluded, and the median of representative double-byte body glyphs is used.
@@ -366,25 +385,13 @@ fn detect_bigfont_baseline_ink_padding(font: &ShapeFont) -> f64 {
     let max_body_min_y = metrics.height * 0.4;
     let mut samples = Vec::with_capacity(MAX_SAMPLES);
     let mut seen = std::collections::HashSet::new();
-    let mut consider = |code: u16| {
-        if samples.len() >= MAX_SAMPLES || code <= 0xff || !seen.insert(code) {
-            return;
-        }
-        let Some(shape) = font.shapes.get(&code) else { return; };
-        let (strokes, _) = interpret(font, &shape.codes, 0, false);
-        let min_y = strokes.iter().flatten().map(|point| point.y)
-            .fold(f64::INFINITY, f64::min);
-        if min_y.is_finite() && min_y > 0.0 && min_y <= max_body_min_y {
-            samples.push(min_y);
-        }
-    };
     for code in SAMPLE_CODES {
-        consider(*code);
+        consider_bigfont_baseline_sample(font, *code, max_body_min_y, &mut samples, &mut seen);
         if samples.len() >= MAX_SAMPLES { break; }
     }
     if samples.len() < MIN_SAMPLES {
         for code in font.shapes.keys() {
-            consider(*code);
+            consider_bigfont_baseline_sample(font, *code, max_body_min_y, &mut samples, &mut seen);
             if samples.len() >= MAX_SAMPLES { break; }
         }
     }

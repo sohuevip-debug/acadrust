@@ -944,12 +944,31 @@ pub fn compiled_scene_json() -> Result<String, JsValue> {
                 "background": f.background
             })
         }).collect();
+        let glyphs: Vec<_> = scene.glyphs.iter().map(|g| {
+            serde_json::json!({
+                "text": g.text,
+                "anchor": [g.anchor.x, g.anchor.y, g.anchor.z],
+                "axis_x": [g.axis_x.x, g.axis_x.y, g.axis_x.z],
+                "axis_y": [g.axis_y.x, g.axis_y.y, g.axis_y.z],
+                "height": g.height,
+                "width_factor": g.width_factor,
+                "horizontal": g.horizontal,
+                "vertical": g.vertical,
+                "oblique": g.oblique,
+                "backward": g.backward,
+                "upside_down": g.upside_down,
+                "font": g.font,
+                "rgb": if g.aci7 { [255, 255, 255] } else { g.rgb },
+                "opacity": g.opacity
+            })
+        }).collect();
         let bounds = scene.bounds_min_max().map(|(a,b)| {
             serde_json::json!({"min":[a.x,a.y,a.z],"max":[b.x,b.y,b.z]})
         });
         serde_json::to_string(&serde_json::json!({
             "strokes": strokes,
             "fills": fills,
+            "glyphs": glyphs,
             "bounds": bounds,
             "stats": {
                 "strokes": scene.strokes.len(),

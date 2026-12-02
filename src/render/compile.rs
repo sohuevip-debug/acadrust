@@ -1767,7 +1767,11 @@ impl Compiler<'_> {
                 ),
         };
         let mut style = resolve_style(self.doc, entity.common(), frame, &self.visual, self.sheet);
-        apply_face_color(&mut style.rgb, self.visual.face_color);
+        // FaceColorMode is a surface/fill treatment (mono, tint, desaturate),
+        // not an entity-color override for annotation. Keep SHX TEXT/SHAPE
+        // strokes in their resolved CAD entity/layer color just like ordinary
+        // wireframe edges; applying the face mode here silently changes text
+        // colors when the active viewport uses a shaded visual style.
         // SHX is vector geometry, but a zero-width cosmetic hairline resolves
         // to exactly one device pixel. At fractional zoom that single-pixel
         // coverage looks washed out. Give text a small physical stroke floor

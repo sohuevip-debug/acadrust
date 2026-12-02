@@ -1648,7 +1648,15 @@ impl Compiler<'_> {
             });
             return;
         }
-        let cells = cell_transforms(insert);
+        // Browser viewers always compile with a vertex budget. Bound MINSERT
+        // expansion before materializing its transform array: a small drawing
+        // can contain one INSERT with hundreds of thousands of array cells.
+        let max_instances = self
+            .budget
+            .as_ref()
+            .map(|budget| budget.max.min(100_000))
+            .unwrap_or(1_000_000);
+        let cells = cell_transforms(insert, max_instances);
         if cells.is_empty() {
             self.scene.skipped.push(SkippedEntity {
                 kind: "Insert".to_string(),
@@ -1667,6 +1675,9 @@ impl Compiler<'_> {
         self.stack.insert(key.clone());
         let handles = self.ordered_handles(record);
         for cell in cells {
+            if self.budget.as_ref().is_some_and(|budget| budget.exceeded) {
+                break;
+            }
             let to_world = base.then(&cell).then(transform);
             let stroke_from = self.scene.strokes.len();
             let fill_from = self.scene.fills.len();
@@ -1680,6 +1691,12 @@ impl Compiler<'_> {
                     continue;
                 };
                 self.draw(entity, &child, &to_world, &child_path);
+                if self.budget.as_ref().is_some_and(|budget| budget.exceeded) {
+                    break;
+                }
+            }
+            if self.budget.as_ref().is_some_and(|budget| budget.exceeded) {
+                break;
             }
             if let Some(polygon) = clip_polygon_world(self.doc, insert, &to_world) {
                 clip_recent_geometry(
@@ -5733,7 +5750,11 @@ fn clip_picture_intersection(
     )
 }
 
-fn cell_transforms(insert: &Insert) -> Vec<Transform> {
+fn cell_transforms(insert: &Insert, max_instances: usize) -> Vec<Transform> {
+    // Check before calling array_points(), which allocates one point per cell.
+    if insert.instance_count() > max_instances {
+        return Vec::new();
+    }
     let ocs = Matrix4::from_matrix3(Matrix3::arbitrary_axis(insert.normal));
     let rotation = Matrix4::rotation_z(insert.rotation);
     let scale = Matrix4::scaling(insert.x_scale(), insert.y_scale(), insert.z_scale());

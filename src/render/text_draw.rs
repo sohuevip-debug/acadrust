@@ -232,30 +232,6 @@ fn push_strokes(
     }
 }
 
-pub(crate) fn quick_box(label: &GlyphLabel<'_>) -> Vec<Vector3> {
-    let count = label.text.chars().count().max(1) as f64;
-    let width = label.height * 0.6 * count * label.width_factor.abs().max(1.0);
-    let height = label.height;
-    let local = [
-        Vector3::new(0.0, 0.0, 0.0),
-        Vector3::new(width, 0.0, 0.0),
-        Vector3::new(width, height, 0.0),
-        Vector3::new(0.0, height, 0.0),
-        Vector3::new(0.0, 0.0, 0.0),
-    ];
-    let basis = Matrix3::arbitrary_axis(label.normal);
-    let rotation = Matrix3::rotation_z(label.rotation);
-    let anchor = if label.use_alignment {
-        label.alignment
-    } else {
-        label.insertion
-    };
-    local
-        .into_iter()
-        .map(|point| anchor + basis * (rotation * point))
-        .collect()
-}
-
 #[cfg(test)]
 mod big_font_tests {
     use super::*;

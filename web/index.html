@@ -84,11 +84,27 @@
       <button class="tool-button" id="toggle-properties" type="button" title="实体属性"><span class="tool-icon">ⓘ</span><span>属性</span></button>
       <button class="tool-button" id="toggle-view-options" type="button" title="视图和布局"><span class="tool-icon">⚙</span><span>视图</span></button>
     </nav>
+    <script>
+      // Keep startup failures visible even when the module graph or WASM
+      // bootstrap fails before the viewer can install its own handlers.
+      (() => {
+        const status = document.getElementById("status");
+        const show = (prefix, value) => {
+          const detail = value && (value.stack || value.message || String(value));
+          status.textContent = detail ? prefix + detail : prefix + "未知错误";
+          status.style.color = "#a12b2b";
+        };
+        addEventListener("error", event => show("页面脚本错误：", event.error || event.message));
+        addEventListener("unhandledrejection", event => show("模块/WASM 启动失败：", event.reason));
+      })();
+    </script>
     <script type="module">
       // A dev server may serve cached artifacts after a rebuild. Version the
       // module URL so a fresh wasm-bindgen output is always picked up.
       import { installAutomaticFonts } from "./src/font_loader.js";
 
+      const status = document.querySelector("#status");
+      status.textContent = "正在加载 CAD 渲染模块…";
       const pkgVersion = Date.now();
       const {
         default: init,
@@ -793,10 +809,19 @@
       });
       addEventListener("resize", scheduleResize);
 
-      await init(
-        new URL(`./pkg/acadrust_wasm_viewer_bg.wasm?v=${pkgVersion}`, import.meta.url),
-      );
-      resizeCanvas();
+      try {
+        status.textContent = "正在初始化 CAD 解析与渲染引擎…";
+        await init(
+          new URL(`./pkg/acadrust_wasm_viewer_bg.wasm?v=${pkgVersion}`, import.meta.url),
+        );
+        resizeCanvas();
+        status.style.color = "";
+        status.textContent = "引擎已就绪，打开 DWG / DXF 图纸开始浏览";
+      } catch (error) {
+        console.error("CAD viewer bootstrap failed", error);
+        status.style.color = "#a12b2b";
+        status.textContent = `CAD 引擎启动失败：${error?.stack || error}`;
+      }
     </script>
   </body>
 </html>

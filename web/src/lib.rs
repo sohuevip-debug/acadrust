@@ -9,6 +9,7 @@ use acadrust::render::{
 use acadrust::objects::ObjectType;
 use acadrust::{CadDocument, DwgReader, Vector3};
 use wasm_bindgen::prelude::*;
+use wasm_bindgen::JsCast;
 use web_sys::HtmlCanvasElement;
 
 fn js_error(error: impl std::fmt::Display) -> JsValue {
@@ -674,8 +675,12 @@ impl Viewer {
         // backend before entering wgpu's synchronous surface.configure call.
         // This distinguishes a driver/context/texture-storage stall from a
         // later framebuffer or wgpu presentation setup problem.
-        let gl = device.as_webgl_context()
-            .ok_or_else(|| js_error("wgpu WebGL2 device did not expose its WebGL2 context"))?;
+        let gl = canvas
+            .get_context("webgl2")
+            .map_err(js_error)?
+            .ok_or_else(|| js_error("Canvas WebGL2 context is unavailable after wgpu device creation"))?
+            .dyn_into::<web_sys::WebGl2RenderingContext>()
+            .map_err(js_error)?;
         let max_texture_size = gl.get_parameter(wgpu_webgl_max_texture_size())
             .map_err(js_error)?
             .as_f64()

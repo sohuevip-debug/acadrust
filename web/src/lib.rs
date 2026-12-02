@@ -884,6 +884,49 @@ pub fn pending_text_style_usage() -> Vec<String> {
     })
 }
 
+/// Native ACAD_TABLE placement and dimensions, grouped by owning block.
+/// Each record contains 17 strings: block, handle, block name, insertion xyz,
+/// horizontal xyz, normal xyz, row/column counts, row heights, column widths,
+/// total width and total height.
+#[wasm_bindgen]
+pub fn pending_table_info() -> Vec<String> {
+    PENDING_DOCUMENT.with(|slot| {
+        let document = slot.borrow();
+        let Some(document) = document.as_ref() else { return Vec::new(); };
+        let mut records = Vec::new();
+        for block in document.block_records.iter() {
+            for handle in &block.entity_handles {
+                let Some(acadrust::entities::EntityType::Table(table)) = document.get_entity(*handle) else { continue; };
+                let row_heights = table.rows.iter().map(|row| row.height.to_string()).collect::<Vec<_>>().join(",");
+                let column_widths = table.columns.iter().map(|column| column.width.to_string()).collect::<Vec<_>>().join(",");
+                let total_height: f64 = table.rows.iter().map(|row| row.height).sum();
+                let total_width: f64 = table.columns.iter().map(|column| column.width).sum();
+                records.extend([
+                    block.name.clone(),
+                    handle.to_string(),
+                    table.block_name.clone(),
+                    table.insertion_point.x.to_string(),
+                    table.insertion_point.y.to_string(),
+                    table.insertion_point.z.to_string(),
+                    table.horizontal_direction.x.to_string(),
+                    table.horizontal_direction.y.to_string(),
+                    table.horizontal_direction.z.to_string(),
+                    table.normal.x.to_string(),
+                    table.normal.y.to_string(),
+                    table.normal.z.to_string(),
+                    table.rows.len().to_string(),
+                    table.columns.len().to_string(),
+                    row_heights,
+                    column_widths,
+                    total_width.to_string(),
+                    total_height.to_string(),
+                ]);
+            }
+        }
+        records
+    })
+}
+
 #[wasm_bindgen]
 pub fn pending_add_font_resource(name: String, bytes: Vec<u8>, encoding: String) {
     PENDING_FONT_FILES.with(|slot| {

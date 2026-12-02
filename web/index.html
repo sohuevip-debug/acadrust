@@ -98,10 +98,20 @@
         addEventListener("unhandledrejection", event => show("模块/WASM 启动失败：", event.reason));
       })();
     </script>
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.182.0/build/three.module.js"
+        }
+      }
+    </script>
     <script type="module">
       // A dev server may serve cached artifacts after a rebuild. Version the
       // module URL so a fresh wasm-bindgen output is always picked up.
-      import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.182.0/build/three.module.js";
+      import * as THREE from "three";
+      import { LineSegments2 } from "https://cdn.jsdelivr.net/npm/three@0.182.0/examples/jsm/lines/LineSegments2.js";
+      import { LineSegmentsGeometry } from "https://cdn.jsdelivr.net/npm/three@0.182.0/examples/jsm/lines/LineSegmentsGeometry.js";
+      import { LineMaterial } from "https://cdn.jsdelivr.net/npm/three@0.182.0/examples/jsm/lines/LineMaterial.js";
       import { installAutomaticFonts } from "./src/font_loader.js";
 
       const status = document.querySelector("#status");
@@ -147,6 +157,7 @@
           this.canvas = canvas;
           this.data = data;
           this.fontReport = fontReport || [];
+          this.lineMaterials = [];
           this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: "high-performance" });
           this.renderer.setPixelRatio(1);
           // CAD ACI/TrueColor values are sRGB bytes. BufferGeometry vertex
@@ -191,9 +202,16 @@
           for (const stroke of data.strokes || []) {
             const pts = stroke.points || [];
             if (pts.length < 2) continue;
-            const key = `${stroke.layer}| ${stroke.opacity}`;
+            const lineweight = Number(stroke.lineweight) || 0;
+            const lineWidth = stroke.cosmetic || lineweight <= 0
+              ? 1.25
+              : Math.max(1.25, lineweight * (Number(data.model_lineweight_px_per_mm) || 8));
+            const key = `${stroke.layer}| ${stroke.opacity}| ${lineWidth}`;
             let batch = strokeBatches.get(key);
-            if (!batch) { batch = { layer: stroke.layer, opacity: stroke.opacity, positions: [], colors: [] }; strokeBatches.set(key, batch); }
+            if (!batch) {
+              batch = { layer: stroke.layer, opacity: stroke.opacity, lineWidth, positions: [], colors: [] };
+              strokeBatches.set(key, batch);
+            }
             const segmentCount = pts.length - 1 + (stroke.closed ? 1 : 0);
             for (let i = 0; i < segmentCount; i++) {
               const a = pts[i % pts.length], b = pts[(i + 1) % pts.length];
@@ -202,11 +220,22 @@
             }
           }
           for (const batch of strokeBatches.values()) {
-            const geometry = new THREE.BufferGeometry();
-            geometry.setAttribute("position", new THREE.Float32BufferAttribute(batch.positions, 3));
-            geometry.setAttribute("color", new THREE.Float32BufferAttribute(batch.colors, 3));
-            const material = new THREE.LineBasicMaterial({ vertexColors: true, transparent: batch.opacity < 1, opacity: batch.opacity, depthTest: false });
-            (this.groups.get(batch.layer) || this.scene).add(new THREE.LineSegments(geometry, material));
+            const geometry = new LineSegmentsGeometry();
+            geometry.setPositions(batch.positions);
+            geometry.setColors(batch.colors);
+            const material = new LineMaterial({
+              color: 0xffffff,
+              vertexColors: true,
+              transparent: batch.opacity < 1,
+              opacity: batch.opacity,
+              linewidth: batch.lineWidth,
+              worldUnits: false,
+              depthTest: false
+            });
+            material.resolution.set(this.width || canvas.clientWidth || 1, this.height || canvas.clientHeight || 1);
+            this.lineMaterials.push(material);
+            const lines = new LineSegments2(geometry, material);
+            (this.groups.get(batch.layer) || this.scene).add(lines);
           }
           // TrueType glyph runs are separate from SHX stroke geometry.
           // Render them as transparent canvas textures so they are not silently omitted.
@@ -281,7 +310,13 @@
           this.fit();
         }
         render() { this.renderer.render(this.scene, this.camera); }
-        resize(w,h) { this.width=Math.max(1,w); this.height=Math.max(1,h); this.renderer.setSize(this.width,this.height,false); this.updateProjection(); this.render(); }
+        resize(w,h) {
+          this.width=Math.max(1,w); this.height=Math.max(1,h);
+          this.renderer.setSize(this.width,this.height,false);
+          for (const material of this.lineMaterials) material.resolution.set(this.width,this.height);
+          this.updateProjection();
+          this.render();
+        }
         updateProjection() {
           const aspect=this.width/this.height, span=this._span || 100;
           const halfH=span/2, halfW=halfH*aspect;

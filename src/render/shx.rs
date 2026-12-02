@@ -621,12 +621,20 @@ fn interpret_unifont_subshape(
     );
     finish(&mut child_current, &mut child_strokes);
 
-    // Match MLightCAD's UNIFONT insertion semantics: an empty subshape
-    // (for example an intentionally blank glyph component) must not disturb
-    // the caller's current point or active polyline. Only a drawable child
-    // is inserted and allowed to return its endpoint to the parent.
+    // MLightCAD flushes the caller's current polyline before every
+    // UNIFONT subshape call, including blank/missing components.
+    finish(current, strokes);
+
+    // An empty child leaves the caller's point untouched. For a parent
+    // pen-up state, MLightCAD parses the child without flushing its final
+    // open polyline; explicit pen-up segments inside the child are retained.
+    if !parent.down {
+        // Keep only strokes explicitly completed by child pen-up commands.
+    } else {
+        finish(&mut child_current, &mut child_strokes);
+    }
+
     if child_strokes.iter().any(|chain| chain.len() >= 2) {
-        finish(current, strokes);
         for mut chain in child_strokes {
             for point in &mut chain {
                 *point = origin + *point * parent_scale;

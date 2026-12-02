@@ -853,6 +853,37 @@ pub fn pending_text_style_info() -> Vec<String> {
     }).unwrap_or_default())
 }
 
+/// Text entities with their owning block and referenced STYLE name.
+/// The flattened records are [block name, handle, entity kind, style name, text].
+#[wasm_bindgen]
+pub fn pending_text_style_usage() -> Vec<String> {
+    PENDING_DOCUMENT.with(|slot| {
+        let document = slot.borrow();
+        let Some(document) = document.as_ref() else { return Vec::new(); };
+        let mut records = Vec::new();
+        for block in document.block_records.iter() {
+            for handle in &block.entity_handles {
+                let Some(entity) = document.get_entity(*handle) else { continue; };
+                let (kind, style, value) = match entity {
+                    acadrust::entities::EntityType::Text(text) => ("TEXT", text.style.as_str(), text.value.as_str()),
+                    acadrust::entities::EntityType::MText(text) => ("MTEXT", text.style.as_str(), text.value.as_str()),
+                    acadrust::entities::EntityType::AttributeEntity(text) => ("ATTRIB", text.text_style.as_str(), text.value.as_str()),
+                    acadrust::entities::EntityType::AttributeDefinition(text) => ("ATTDEF", text.text_style.as_str(), text.default_value.as_str()),
+                    _ => continue,
+                };
+                records.extend([
+                    block.name.clone(),
+                    handle.to_string(),
+                    kind.to_string(),
+                    style.to_string(),
+                    value.to_string(),
+                ]);
+            }
+        }
+        records
+    })
+}
+
 #[wasm_bindgen]
 pub fn pending_add_font_resource(name: String, bytes: Vec<u8>, encoding: String) {
     PENDING_FONT_FILES.with(|slot| {

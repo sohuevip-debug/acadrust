@@ -417,7 +417,9 @@ fn explode_table(table: &Table) -> Vec<EntityType> {
             Some(*sum)
         }))
         .collect();
-    let point = |u: f64, v: f64| origin + horizontal * u + vertical * v;
+    // A table insertion point is its upper-left corner. Rows extend down
+    // from that point (the same convention used by Table::bounding_box).
+    let point = |u: f64, v: f64| origin + horizontal * u - vertical * v;
     let merged = table.canonical_merged_ranges();
     let mut result = Vec::new();
 
@@ -455,10 +457,10 @@ fn explode_table(table: &Table) -> Vec<EntityType> {
             let mut boundary = BoundaryPath::external();
             boundary.add_edge(BoundaryEdge::Polyline(PolylineEdge::new(
                 vec![
-                    Vector2::new(base_x + x[column_index], base_y + y[row_index]),
-                    Vector2::new(base_x + x[column_end + 1], base_y + y[row_index]),
-                    Vector2::new(base_x + x[column_end + 1], base_y + y[row_end + 1]),
-                    Vector2::new(base_x + x[column_index], base_y + y[row_end + 1]),
+                    Vector2::new(base_x + x[column_index], base_y - y[row_index]),
+                    Vector2::new(base_x + x[column_end + 1], base_y - y[row_index]),
+                    Vector2::new(base_x + x[column_end + 1], base_y - y[row_end + 1]),
+                    Vector2::new(base_x + x[column_index], base_y - y[row_end + 1]),
                 ],
                 true,
             )));
@@ -613,8 +615,8 @@ fn explode_table(table: &Table) -> Vec<EntityType> {
                 .map(|style| style.margin_bottom).unwrap_or(0.0);
             let left = x[column_index] + margin_left;
             let right = x[column_end + 1] - margin_right;
-            let bottom = y[row_index] + margin_bottom;
-            let top = y[row_end + 1] - margin_top;
+            let top = y[row_index] + margin_top;
+            let bottom = y[row_end + 1] - margin_bottom;
             let alignment = content
                 .filter(|content| content.sets(CellStylePropertyFlags::ALIGNMENT))
                 .map(|content| content.alignment)
@@ -925,7 +927,7 @@ mod table_render_tests {
             _ => None,
         }).expect("merged title text");
         assert!((title.insertion_point.x - 2.0).abs() < 1e-9);
-        assert!((title.insertion_point.y - 0.5).abs() < 1e-9);
+        assert!((title.insertion_point.y + 0.5).abs() < 1e-9);
     }
 
     #[test]
@@ -951,7 +953,7 @@ mod table_render_tests {
         style.top_border.line_weight = crate::types::LineWeight::Value(50);
         table.rows[0].cells[0].style = Some(style);
 
-        let top_y = table.rows[0].height;
+        let top_y = 0.0;
         let parts = explode_table(&table);
         let top = parts.iter().find_map(|part| match part {
             EntityType::Line(line)
@@ -1030,7 +1032,7 @@ mod table_render_tests {
         }).expect("table cell text");
         assert_eq!(text.attachment_point, AttachmentPoint::TopLeft);
         assert!((text.insertion_point.x - 0.1).abs() < 1e-9);
-        assert!((text.insertion_point.y - 0.8).abs() < 1e-9);
+        assert!((text.insertion_point.y + 0.2).abs() < 1e-9);
         assert!((text.height - 0.5).abs() < 1e-9);
         assert!((text.rectangle_width - 2.1).abs() < 1e-9);
     }

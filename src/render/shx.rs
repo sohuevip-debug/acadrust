@@ -1021,9 +1021,9 @@ mod tests {
             false,
         );
         assert!(strokes.len() >= 3, "child geometry and both parent segments must survive");
-        assert!((advance - 20.0).abs() < 1e-9, "child endpoint must not replace parent endpoint");
-        assert!(strokes.iter().any(|line| line.iter().any(|p| (p.x - 10.0).abs() < 1e-9)));
-        assert!(strokes.iter().any(|line| line.iter().any(|p| (p.x - 20.0).abs() < 1e-9)));
+        assert!((advance - 25.0).abs() < 1e-9, "child endpoint must be returned before parent drawing continues");
+        assert!(strokes.iter().any(|line| line.iter().any(|p| (p.x - 15.0).abs() < 1e-9)));
+        assert!(strokes.iter().any(|line| line.iter().any(|p| (p.x - 25.0).abs() < 1e-9)));
     }
 
     #[test]

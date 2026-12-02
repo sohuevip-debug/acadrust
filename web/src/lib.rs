@@ -711,9 +711,18 @@ impl Viewer {
             )));
         }
         set_viewer_init_stage(format!(
-            "WebGL2 context正常（{}，MAX_TEXTURE_SIZE={}，MAX_RENDERBUFFER_SIZE={}），正在测试 {}×{} 纹理分配",
+            "WebGL2 context正常（{}，MAX_TEXTURE_SIZE={}，MAX_RENDERBUFFER_SIZE={}），模拟 wgpu Canvas resize（{}×{}）",
             gl_version, max_texture_size, max_renderbuffer_size, config.width, config.height
         ));
+        // Match the first operations performed by wgpu-hal's WebGL Surface::configure.
+        // Setting canvas width/height resets the drawing buffer, so verify that this
+        // exact operation does not lose or stall the context before entering wgpu.
+        canvas.set_width(config.width);
+        canvas.set_height(config.height);
+        if gl.is_context_lost() {
+            return Err(js_error("WebGL2 context lost after wgpu-style canvas resize"));
+        }
+        set_viewer_init_stage("Canvas resize 探测通过，模拟 wgpu 的 swapchain texture 创建");
         let probe_texture = gl.create_texture()
             .ok_or_else(|| js_error("WebGL2 could not create a diagnostic texture"))?;
         gl.bind_texture(web_sys::WebGl2RenderingContext::TEXTURE_2D, Some(&probe_texture));

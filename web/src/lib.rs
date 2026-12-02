@@ -928,7 +928,7 @@ pub fn compiled_scene_json() -> Result<String, JsValue> {
                 "layer": s.style.layer,
                 "points": s.points.iter().map(|p| [p.x, p.y, p.z]).collect::<Vec<_>>(),
                 "closed": s.closed,
-                "rgb": if s.style.aci7 { [32, 32, 32] } else { s.style.rgb },
+                "rgb": if s.style.aci7 { [255, 255, 255] } else { s.style.rgb },
                 "opacity": s.style.opacity,
                 "lineweight": s.style.lineweight_mm,
                 "cosmetic": s.style.cosmetic
@@ -938,7 +938,7 @@ pub fn compiled_scene_json() -> Result<String, JsValue> {
             serde_json::json!({
                 "layer": f.style.layer,
                 "points": f.triangles.iter().map(|p| [p.x, p.y, p.z]).collect::<Vec<_>>(),
-                "rgb": if f.style.aci7 { [32, 32, 32] } else { f.style.rgb },
+                "rgb": if f.style.aci7 { [255, 255, 255] } else { f.style.rgb },
                 "opacity": f.style.opacity,
                 "background": f.background
             })

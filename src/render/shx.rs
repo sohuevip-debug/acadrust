@@ -560,15 +560,22 @@ fn parse_bigfont_metrics(codes: &[i16]) -> Option<BigFontMetrics> {
 }
 
 fn interpret(font: &ShapeFont, codes: &[i16], depth: u32, vertical_text: bool) -> (Vec<Vec<Vector2>>, f64) {
+    // AutoCAD SHAPES and UNIFONT glyph programs begin with the pen down;
+    // BIGFONT parent glyphs begin pen-up and use explicit draw commands.
+    let initial_pen_down = font.bigfont.is_none();
     let mut pen = Pen {
         x: 0.0,
         y: 0.0,
-        down: false,
+        down: initial_pen_down,
         scale: 1.0,
     };
     let mut stack = Vec::new();
     let mut strokes = Vec::new();
-    let mut current = Vec::new();
+    let mut current = if initial_pen_down {
+        vec![Vector2::new(0.0, 0.0)]
+    } else {
+        Vec::new()
+    };
     interpret_into(font, codes, depth, vertical_text, &mut pen, &mut stack, &mut strokes, &mut current);
     finish(&mut current, &mut strokes);
     (strokes, pen.x)

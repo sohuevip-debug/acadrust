@@ -763,7 +763,7 @@
           "【原理图相关文字实体】", ...(usageRows.length ? usageRows : ["未找到匹配文字"]),
           "",
           "【原生表格位置】", ...(tableRows.length ? tableRows : ["未发现 ACAD_TABLE 实体（可能由块/线段构成）"])
-        ].join("\\n");
+        ].join("\n");
       });
       document.querySelector("#download-diagnostics").addEventListener("click", () => {
         if (typeof window.viewerDiagnostics !== "function") {

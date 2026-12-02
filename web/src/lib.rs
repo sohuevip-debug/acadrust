@@ -18,6 +18,17 @@ fn js_error(error: impl std::fmt::Display) -> JsValue {
 thread_local! {
     static PENDING_DOCUMENT: RefCell<Option<CadDocument>> = const { RefCell::new(None) };
     static PENDING_COMPILED: RefCell<Option<(CadDocument, CompileOptions, Scene)>> = const { RefCell::new(None) };
+    static VIEWER_INIT_STAGE: RefCell<String> = const { RefCell::new("等待初始化".to_string()) };
+}
+
+fn set_viewer_init_stage(stage: &str) {
+    VIEWER_INIT_STAGE.with(|value| *value.borrow_mut() = stage.to_string());
+}
+
+/// Current WebGL2 initialization sub-stage, readable while async initialization is pending.
+#[wasm_bindgen]
+pub fn viewer_init_stage() -> String {
+    VIEWER_INIT_STAGE.with(|value| value.borrow().clone())
 }
 
 /// A persistent browser viewer. The document and GPU resources stay alive so
@@ -606,6 +617,7 @@ impl Viewer {
         options: CompileOptions,
         scene: Scene,
     ) -> Result<Viewer, JsValue> {
+        set_viewer_init_stage("创建 WebGL2 Canvas surface");
         let width = canvas.width().max(1);
         let height = canvas.height().max(1);
         let view = View::zoom_extents(&scene, width, height);
@@ -619,6 +631,7 @@ impl Viewer {
         let surface: wgpu::Surface<'static> = instance
             .create_surface(wgpu::SurfaceTarget::Canvas(canvas.clone()))
             .map_err(js_error)?;
+        set_viewer_init_stage("请求 WebGL2 GPU adapter（浏览器驱动）");
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
                 compatible_surface: Some(&surface),
@@ -626,6 +639,7 @@ impl Viewer {
             })
             .await
             .map_err(js_error)?;
+        set_viewer_init_stage("GPU adapter 已取得，正在请求 device/queue");
         // WebGL2 has no compute-shader support. The generic wgpu default
         // limits request 65535 compute workgroups, which exceeds the GL
         // backend's supported value (0) and makes device creation fail.
@@ -637,10 +651,12 @@ impl Viewer {
             })
             .await
             .map_err(js_error)?;
+        set_viewer_init_stage("GPU device 已创建，正在配置 Canvas surface");
         let config = surface
             .get_default_config(&adapter, width, height)
             .ok_or_else(|| js_error("the adapter has no compatible canvas format"))?;
         surface.configure(&device, &config);
+        set_viewer_init_stage("正在创建渲染管线与着色器");
         let mut renderer = Renderer::new(
             &device,
             &queue,
@@ -652,8 +668,10 @@ impl Viewer {
                 ..RendererConfig::default()
             },
         );
+        set_viewer_init_stage("正在上传图元并创建 GPU buffers");
         renderer.resize(&device, width, height);
         renderer.prepare(&device, &queue, &scene, &view, (width, height));
+        set_viewer_init_stage("WebGL2 初始化完成");
         Ok(Viewer {
             surface,
             device,

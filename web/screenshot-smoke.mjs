@@ -54,6 +54,35 @@ try {
     if (!status.includes("已打开")) throw new Error(`${name}: ${status}`);
     const stats = await page.evaluate(() => ({ ...(window.viewerDiagnostics?.() ?? {}), canvas: (() => { const c=document.querySelector("#canvas"),r=c.getBoundingClientRect(); return {width:c.width,height:c.height,cssWidth:r.width,cssHeight:r.height,dpr:devicePixelRatio}; })() }));
     console.log(`SCENE ${name}: ${JSON.stringify(stats)}`);
+
+    // block-color.dxf is the Chinese BigFont acceptance drawing. A non-empty
+    // canvas is not enough: the old smoke test could pass while every CJK
+    // character fell back to '?'. font_resource_report is a flat sequence of
+    // [name, bytes, shapes, sampleHits, status] records.
+    if (name.toLowerCase() === "block-color.dxf") {
+      const fonts = [];
+      const report = Array.isArray(stats?.fonts) ? stats.fonts : [];
+      for (let i = 0; i + 4 < report.length; i += 5) {
+        fonts.push({
+          name: String(report[i]),
+          shapes: Number(report[i + 2]),
+          sampleHits: Number(report[i + 3]),
+          status: String(report[i + 4]),
+        });
+      }
+      const bigFonts = fonts.filter(font => /gbcbig|hztxt/i.test(font.name));
+      const usableBigFont = bigFonts.some(font =>
+        font.status === "parsed" && font.shapes > 0 && font.sampleHits > 0
+      );
+      console.log("BIGFONT COVERAGE " + JSON.stringify(bigFonts));
+      if (!usableBigFont || !(stats.glyphs > 0)) {
+        throw new Error(
+          "block-color.dxf: Chinese BigFont did not produce usable glyph coverage: " +
+          JSON.stringify({ bigFonts, glyphs: stats?.glyphs, fonts: report })
+        );
+      }
+    }
+
     const scenePrimitives = stats ? stats.strokes + stats.fills + stats.glyphs + stats.pictures : 0;
     const gpuPrimitives = stats ? stats.gpuStrokes + stats.gpuFills + stats.gpuSurfaces : 0;
     if (!stats || scenePrimitives === 0 || gpuPrimitives === 0) {

@@ -935,7 +935,6 @@ mod tests {
             base_down: 0.0,
             shapes,
             names: HashMap::new(),
-            ink_em_height: 0.0,
             bigfont: Some(BigFontMetrics {
                 height: 100.0, width: 100.0, base_up: 100.0, base_down: 0.0,
                 extended: false, vertical: false, vertical_dual: false,
@@ -1101,6 +1100,7 @@ mod tests {
                 vertical: false,
                 vertical_dual: false,
             }),
+            ink_em_height: 0.0,
             baseline_ink_padding: 0.0,
             unifont: false,
             unifont_baseline_origin: false,
@@ -1214,6 +1214,7 @@ mod tests {
                 vertical: true,
                 vertical_dual: true,
             }),
+            ink_em_height: 0.0,
             baseline_ink_padding: 0.0,
             unifont: false,
             unifont_baseline_origin: false,

@@ -75,10 +75,13 @@ try {
         font.status === "parsed" && font.shapes > 0 && font.sampleHits > 0
       );
       console.log("BIGFONT COVERAGE " + JSON.stringify(bigFonts));
-      if (!usableBigFont || !(stats.glyphs > 0)) {
+      // SHX characters are expanded into vector strokes during compilation,
+      // so scene.glyphs is expected to be zero for this renderer path.
+      // Verify BigFont lookup coverage and that those strokes reached the GPU.
+      if (!usableBigFont || !(stats.gpuStrokes > 0)) {
         throw new Error(
-          "block-color.dxf: Chinese BigFont did not produce usable glyph coverage: " +
-          JSON.stringify({ bigFonts, glyphs: stats?.glyphs, fonts: report })
+          "block-color.dxf: Chinese BigFont did not produce GPU vector strokes: " +
+          JSON.stringify({ bigFonts, gpuStrokes: stats?.gpuStrokes, fonts: report })
         );
       }
     }

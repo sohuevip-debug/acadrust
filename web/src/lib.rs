@@ -885,9 +885,9 @@ pub fn pending_text_style_usage() -> Vec<String> {
 }
 
 /// Native ACAD_TABLE placement and dimensions, grouped by owning block.
-/// Each record contains 18 strings: block, handle, block name, insertion xyz,
-/// horizontal xyz, normal xyz, row/column counts, row heights, column widths,
-/// total width and total height.
+/// Each record contains 20 strings: block, handle, block name, table style,
+/// flow direction, insertion xyz, horizontal xyz, normal xyz, row/column counts,
+/// row heights, column widths, total width and total height.
 #[wasm_bindgen]
 pub fn pending_table_info() -> Vec<String> {
     PENDING_DOCUMENT.with(|slot| {
@@ -901,10 +901,20 @@ pub fn pending_table_info() -> Vec<String> {
                 let column_widths = table.columns.iter().map(|column| column.width.to_string()).collect::<Vec<_>>().join(",");
                 let total_height: f64 = table.rows.iter().map(|row| row.height).sum();
                 let total_width: f64 = table.columns.iter().map(|column| column.width).sum();
+                let (style_name, flow_direction) = table.table_style_handle.as_ref()
+                    .and_then(|style_handle| document.objects.get(style_handle))
+                    .and_then(|object| match object {
+                        acadrust::objects::ObjectType::TableStyle(style) =>
+                            Some((style.name.clone(), format!("{:?}", style.flow_direction))),
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| (String::new(), "Down (default)".to_string()));
                 records.extend([
                     block.name.clone(),
                     handle.to_string(),
                     table.block_name.clone(),
+                    style_name,
+                    flow_direction,
                     table.insertion_point.x.to_string(),
                     table.insertion_point.y.to_string(),
                     table.insertion_point.z.to_string(),

@@ -18,6 +18,9 @@ pub(crate) struct ShapeFont {
     shapes: HashMap<u16, ShapeDef>,
     names: HashMap<String, u16>,
     bigfont: Option<BigFontMetrics>,
+    /// Font-wide median CJK body-glyph ink height after BigFont cell routines run.
+    /// Unlike per-glyph bounds, this preserves punctuation and narrow glyph proportions.
+    ink_em_height: f64,
     /// Native-unit baseline ink padding detected from representative BIGFONT glyphs.
     baseline_ink_padding: f64,
     /// UNIFONT stores top-origin glyphs unless its metadata/drawing uses baseline origin.
@@ -87,10 +90,16 @@ impl ShapeFont {
     }
 
     pub(crate) fn above(&self) -> f64 {
-        if self.above > 0.0 {
-            self.above
+        if self.above > 0.0 { self.above } else { 1.0 }
+    }
+
+    /// Shared ink-height reference for BigFont strokes; regular SHX uses its
+    /// own cap-height. The reference is font-wide, never measured per glyph.
+    pub(crate) fn ink_em_height(&self) -> f64 {
+        if self.ink_em_height.is_finite() && self.ink_em_height > 1e-9 {
+            self.ink_em_height
         } else {
-            1.0
+            self.above()
         }
     }
 
@@ -236,6 +245,7 @@ fn parse_shp(text: &str) -> Option<ShapeFont> {
         shapes,
         names,
         bigfont: None,
+        ink_em_height: 0.0,
         baseline_ink_padding: 0.0,
         unifont: false,
         unifont_baseline_origin: false,
@@ -314,6 +324,7 @@ pub(super) fn parse_shx(data: &[u8]) -> Option<ShapeFont> {
         shapes,
         names,
         bigfont: None,
+        ink_em_height: 0.0,
         baseline_ink_padding: 0.0,
         unifont: unicode,
         unifont_baseline_origin: false,
@@ -366,11 +377,13 @@ fn parse_bigfont(data: &[u8], content_start: usize) -> Option<ShapeFont> {
         names: HashMap::new(),
         base_down: metrics.map(|m| m.base_down).unwrap_or(0.0),
         bigfont: metrics,
+        ink_em_height: 0.0,
         baseline_ink_padding: 0.0,
         unifont: false,
         unifont_baseline_origin: false,
         unicode: false,
     };
+    font.ink_em_height = detect_bigfont_ink_em_height(&font).unwrap_or(font.above());
     font.baseline_ink_padding = detect_bigfont_baseline_ink_padding(&font);
     Some(font)
 }
@@ -441,6 +454,37 @@ fn consider_bigfont_baseline_sample(
 /// Port of @mlightcad/shx-parser's BIGFONT baseline-ink-padding detection.
 /// Only fonts without a descender band are sampled; top-zone punctuation is
 /// excluded, and the median of representative double-byte body glyphs is used.
+/// Derive one shared BigFont ink-height scale from the distribution of all
+/// available double-byte glyphs. Median is robust to punctuation, symbols,
+/// and unusually short/large individual characters, which must retain their
+/// natural proportions when rendered.
+fn detect_bigfont_ink_em_height(font: &ShapeFont) -> Option<f64> {
+    if font.bigfont.is_none() { return None; }
+    let mut codes: Vec<u16> = font.shapes.keys().copied().filter(|code| *code > 0xff).collect();
+    codes.sort_unstable();
+    let mut heights = Vec::with_capacity(codes.len());
+    for code in codes {
+        let shape = font.shapes.get(&code)?;
+        let (strokes, _) = interpret(font, &shape.codes, 0, false);
+        let (min_y, max_y) = strokes.iter().flatten().fold(
+            (f64::INFINITY, f64::NEG_INFINITY),
+            |(lo, hi), point| (lo.min(point.y), hi.max(point.y)),
+        );
+        let height = max_y - min_y;
+        if height.is_finite() && height > 1e-6 {
+            heights.push(height);
+        }
+    }
+    if heights.is_empty() { return None; }
+    heights.sort_by(f64::total_cmp);
+    let mid = heights.len() / 2;
+    Some(if heights.len() % 2 == 0 {
+        (heights[mid - 1] + heights[mid]) * 0.5
+    } else {
+        heights[mid]
+    })
+}
+
 fn detect_bigfont_baseline_ink_padding(font: &ShapeFont) -> f64 {
     const SAMPLE_CODES: &[u16] = &[
         0xcbc4, 0xb2e3, 0xc2a5, 0xc3e6, 0xd6d0, 0xb9fa, 0xd5e2, 0xb5c4,
@@ -891,10 +935,12 @@ mod tests {
             base_down: 0.0,
             shapes,
             names: HashMap::new(),
+            ink_em_height: 0.0,
             bigfont: Some(BigFontMetrics {
                 height: 100.0, width: 100.0, base_up: 100.0, base_down: 0.0,
                 extended: false, vertical: false, vertical_dual: false,
             }),
+            ink_em_height: 0.0,
             baseline_ink_padding: 0.0,
             unifont: false,
             unifont_baseline_origin: false,
@@ -1010,6 +1056,7 @@ mod tests {
             shapes,
             names: HashMap::new(),
             bigfont: None,
+            ink_em_height: 0.0,
             baseline_ink_padding: 0.0,
             unifont: true,
             unifont_baseline_origin: false,

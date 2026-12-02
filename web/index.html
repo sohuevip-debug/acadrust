@@ -343,7 +343,12 @@
           const bytes = await readDrawingBytes(drawing, serial);
           if (serial !== loadSerial) return;
           setStatus(`正在解析并绘制 ${drawing.name}…`);
+          // Let the browser paint the parsing state before entering the
+          // synchronous Rust/WASM reader and scene compiler.
+          await new Promise(resolve => requestAnimationFrame(resolve));
+          const parseStartedAt = performance.now();
           pendingViewer = await create_viewer_from_file(canvas, bytes, drawing.name);
+          const parseDurationMs = Math.round(performance.now() - parseStartedAt);
           if (serial !== loadSerial) { disposeViewer(pendingViewer); return; }
           setStatus(`正在匹配 SHX 字体…`);
           const loadedFonts = await installAutomaticFonts(pendingViewer);
@@ -366,7 +371,7 @@
             .map(font => `${font.name} ${font.status === "parsed" ? `解析 ${font.shapes} 字形，中文样本命中 ${font.sampleHits}/12` : "解析失败"}`);
           const fontSummary = `SHX 下载 ${loadedFonts.loaded} 个，未匹配 ${loadedFonts.missing.length} 个，失败 ${loadedFonts.failed.length} 个`;
           const bigFontSummary = bigFontChecks.length ? `；BigFont：${bigFontChecks.join("；")}` : "；未取得可用 BigFont";
-          setStatus(`${drawing.name} 已打开${layout === "Model" ? "" : `（布局 ${layout}）`}，${fontSummary}${bigFontSummary}`);
+          setStatus(`${drawing.name} 已打开${layout === "Model" ? "" : `（布局 ${layout}）`}，解析/编译 ${(parseDurationMs / 1000).toFixed(1)} 秒，${fontSummary}${bigFontSummary}`);
         } catch (error) {
           disposeViewer(pendingViewer);
           if (serial === loadSerial) {

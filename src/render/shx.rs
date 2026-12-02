@@ -619,8 +619,6 @@ fn interpret_unifont_subshape(
         font, codes, depth, vertical_text, &mut child, &mut child_stack,
         &mut child_strokes, &mut child_current,
     );
-    finish(&mut child_current, &mut child_strokes);
-
     // MLightCAD flushes the caller's current polyline before every
     // UNIFONT subshape call, including blank/missing components.
     finish(current, strokes);

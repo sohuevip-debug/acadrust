@@ -62,13 +62,13 @@ pub(crate) fn place_label_with_big_fonts(
         label,
         primary.above(),
         |ch| {
+            // Western text always uses txt.shx in preference to the drawing's
+            // STYLE face; this avoids malformed glyphs in legacy SHX files.
+            if let Some(number) = fallback.western_glyph_number(ch) {
+                return normalized_glyph(fallback, number, primary.above(), label.vertical_text);
+            }
             if let Some(number) = primary.western_glyph_number(ch) {
                 return primary.glyph_with_orientation(number, label.vertical_text);
-            }
-            // Preserve the original Western character by resolving it from
-            // txt.shx before falling back to a visible question mark.
-            if let Some(number) = fallback.western_glyph_number(ch) {
-                return fallback.glyph_with_orientation(number, label.vertical_text);
             }
             let character = ch.to_string();
             for (font, encoding) in big_fonts {

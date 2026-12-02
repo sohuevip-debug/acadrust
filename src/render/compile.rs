@@ -1894,6 +1894,11 @@ impl Compiler<'_> {
             .or_else(|| {
                 find_font_file(self.font_dirs, "simplex.shx", &["shx", "shp"])
                     .and_then(|path| super::shx::ShapeFont::load(&path))
+            })
+            .or_else(|| self.font_data("txt.shx").and_then(super::shx::ShapeFont::load_bytes))
+            .or_else(|| {
+                find_font_file(self.font_dirs, "txt.shx", &["shx", "shp"])
+                    .and_then(|path| super::shx::ShapeFont::load(&path))
             })?;
         let big_fonts = ["gbcbig.shx", "hztxt.shx", "hztxt2.shx"]
             .iter()
@@ -1991,6 +1996,11 @@ impl Compiler<'_> {
                 .or_else(|| {
                     find_font_file(self.font_dirs, "simplex.shx", &["shx", "shp"])
                         .and_then(|path| super::shx::ShapeFont::load(&path))
+                })
+                .or_else(|| self.font_data("txt.shx").and_then(super::shx::ShapeFont::load_bytes))
+                .or_else(|| {
+                    find_font_file(self.font_dirs, "txt.shx", &["shx", "shp"])
+                        .and_then(|path| super::shx::ShapeFont::load(&path))
                 })?;
             let primary = primary_shape.unwrap_or_else(|| western_fallback.clone());
             return Some(FaceFont::ShapeWithBig {
@@ -2003,7 +2013,7 @@ impl Compiler<'_> {
             return Some(FaceFont::Shape(font));
         }
         // Use the automatically fetched simplex.shx as the final Western fallback.
-        if let Some(bytes) = self.font_data("simplex.shx") {
+        if let Some(bytes) = self.font_data("simplex.shx").or_else(|| self.font_data("txt.shx")) {
             if let Some(font) = super::shx::ShapeFont::load_bytes(bytes) {
                 return Some(FaceFont::Shape(font));
             }

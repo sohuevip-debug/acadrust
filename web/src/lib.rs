@@ -939,6 +939,7 @@ pub fn compiled_scene_json() -> Result<String, JsValue> {
                 "layer": f.style.layer,
                 "points": f.triangles.iter().map(|p| [p.x, p.y, p.z]).collect::<Vec<_>>(),
                 "rgb": if f.style.aci7 { [255, 255, 255] } else { f.style.rgb },
+                "vertex_rgb": f.vertex_rgb,
                 "opacity": f.style.opacity,
                 "background": f.background
             })

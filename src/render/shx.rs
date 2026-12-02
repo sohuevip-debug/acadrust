@@ -619,20 +619,13 @@ fn interpret_unifont_subshape(
         font, codes, depth, vertical_text, &mut child, &mut child_stack,
         &mut child_strokes, &mut child_current,
     );
-    // MLightCAD flushes the caller's current polyline before every
-    // UNIFONT subshape call, including blank/missing components.
-    finish(current, strokes);
-
-    // An empty child leaves the caller's point untouched. For a parent
-    // pen-up state, MLightCAD parses the child without flushing its final
-    // open polyline; explicit pen-up segments inside the child are retained.
-    if !parent.down {
-        // Keep only strokes explicitly completed by child pen-up commands.
-    } else {
-        finish(&mut child_current, &mut child_strokes);
-    }
-
-    if child_strokes.iter().any(|chain| chain.len() >= 2) {
+    // MLightCAD inserts a UNIFONT subshape only when it contains drawable
+    // geometry. It then advances to the child's endpoint and starts a fresh
+    // parent polyline. Empty children are a true no-op.
+    finish(&mut child_current, &mut child_strokes);
+    let has_drawable_geometry = child_strokes.iter().any(|chain| chain.len() >= 2);
+    if has_drawable_geometry {
+        finish(current, strokes);
         for mut chain in child_strokes {
             for point in &mut chain {
                 *point = origin + *point * parent_scale;
@@ -643,6 +636,7 @@ fn interpret_unifont_subshape(
         }
         parent.x = origin.x + child.x * parent_scale;
         parent.y = origin.y + child.y * parent_scale;
+        current.clear();
         if parent.down {
             current.push(Vector2::new(parent.x, parent.y));
         }

@@ -1260,6 +1260,7 @@ mod tests {
                 vertical: false,
                 vertical_dual: false,
             }),
+            ink_em_height: 0.0,
             baseline_ink_padding: 0.0,
             unifont: false,
             unifont_baseline_origin: false,

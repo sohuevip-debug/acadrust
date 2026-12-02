@@ -142,9 +142,12 @@
             const key = `${fill.layer}| ${fill.opacity} | ${fill.background}`;
             let batch = fillBatches.get(key);
             if (!batch) { batch = { layer: fill.layer, opacity: fill.opacity, background: fill.background, positions: [], colors: [] }; fillBatches.set(key, batch); }
-            for (const p of fill.points) {
+            for (let i = 0; i < fill.points.length; i++) {
+              const p = fill.points[i];
+              const c = fill.vertex_rgb && fill.vertex_rgb.length === fill.points.length
+                ? fill.vertex_rgb[i] : fill.rgb;
               batch.positions.push(p[0],p[1],p[2]);
-              batch.colors.push(fill.rgb[0]/255,fill.rgb[1]/255,fill.rgb[2]/255);
+              batch.colors.push(c[0]/255,c[1]/255,c[2]/255);
             }
           }
           for (const batch of fillBatches.values()) {

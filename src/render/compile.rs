@@ -1825,7 +1825,11 @@ impl Compiler<'_> {
             insertion: label.insertion,
             alignment: label.alignment,
             use_alignment: label.use_alignment,
-            height: label.height,
+            // A fixed-height STYLE is authoritative in AutoCAD. Variable-height
+            // styles use the entity's height; malformed/zero-height entities
+            // fall back to STYLE's last-used height rather than disappearing
+            // or being rendered at an arbitrary unit height.
+            height: effective_text_height(label.height, style.height, style.last_height),
             rotation: label.rotation,
             width_factor: entity_width * style_width,
             oblique: label.oblique + style.oblique_angle,
@@ -6377,6 +6381,22 @@ pub fn glyph_run_strokes(run: &super::scene::GlyphRun) -> Vec<Stroke> {
     strokes
 }
 
+/// Resolve the height used to compile a text entity from its STYLE and entity
+/// records. A non-zero fixed STYLE height wins; otherwise the entity height is
+/// authoritative, with last-used STYLE height as a defensive zero-height fallback.
+fn effective_text_height(entity_height: f64, style_height: f64, last_height: f64) -> f64 {
+    if style_height.is_finite() && style_height > 0.0 {
+        style_height
+    } else if entity_height.is_finite() && entity_height > 0.0 {
+        entity_height
+    } else if last_height.is_finite() && last_height > 0.0 {
+        last_height
+    } else {
+        2.5
+    }
+}
+
+
 #[cfg(test)]
 mod font_catalog_tests {
     use super::{font_file_stem, resolve_big_font_encoding};
@@ -6401,5 +6421,32 @@ mod font_catalog_tests {
             resolve_big_font_encoding("chineset.shx", &catalog),
             encoding_rs::BIG5,
         ));
+    }
+}
+
+#[cfg(test)]
+mod effective_text_height_tests {
+    use super::effective_text_height;
+
+    #[test]
+    fn fixed_style_height_is_used_for_every_glyph_in_the_style() {
+        assert_eq!(effective_text_height(2.5, 5.0, 3.0), 5.0);
+        assert_eq!(effective_text_height(1.0, 5.0, 3.0), 5.0);
+    }
+
+    #[test]
+    fn variable_style_keeps_entity_height() {
+        assert_eq!(effective_text_height(4.0, 0.0, 2.5), 4.0);
+    }
+
+    #[test]
+    fn zero_entity_height_uses_last_style_height() {
+        assert_eq!(effective_text_height(0.0, 0.0, 3.2), 3.2);
+        assert_eq!(effective_text_height(f64::NAN, 0.0, 3.2), 3.2);
+    }
+
+    #[test]
+    fn invalid_heights_use_safe_cad_default() {
+        assert_eq!(effective_text_height(0.0, f64::NAN, 0.0), 2.5);
     }
 }

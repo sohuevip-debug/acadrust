@@ -273,13 +273,14 @@ impl FaceFont {
                 font.glyph(number).1
             }
             Self::ShapeWithBig { primary, big_fonts, fallback } => {
-                // Western text always uses txt.shx, even when the drawing's
-                // original STYLE font contains a same-numbered glyph.
-                if let Some(number) = fallback.western_glyph_number(ch) {
-                    return fallback.glyph(number).1 * primary.above() / fallback.above();
-                }
+                // Preserve the drawing's original STYLE face when it has the
+                // glyph; simplex is the consistent fallback for missing fonts
+                // and missing Western glyphs.
                 if let Some(number) = primary.western_glyph_number(ch) {
                     return primary.glyph(number).1;
+                }
+                if let Some(number) = fallback.western_glyph_number(ch) {
+                    return fallback.glyph(number).1 * primary.above() / fallback.above();
                 }
                 let character = ch.to_string();
                 for (font, encoding) in big_fonts {
@@ -1886,13 +1887,12 @@ impl Compiler<'_> {
                 }
             }
         }
-        // A missing drawing font must resolve to the catalog's real
-        // txt.shx. Do not synthesize substitute strokes: those can turn
-        // ordinary Western text into unfamiliar or malformed-looking glyphs.
-        let western_fallback = self.font_data("txt.shx")
+        // The drawing's original txt-edri.shx is not always distributed.
+        // Use simplex.shx consistently when that STYLE face is unavailable.
+        let western_fallback = self.font_data("simplex.shx")
             .and_then(super::shx::ShapeFont::load_bytes)
             .or_else(|| {
-                find_font_file(self.font_dirs, "txt.shx", &["shx", "shp"])
+                find_font_file(self.font_dirs, "simplex.shx", &["shx", "shp"])
                     .and_then(|path| super::shx::ShapeFont::load(&path))
             })?;
         let big_fonts = ["gbcbig.shx", "hztxt.shx", "hztxt2.shx"]
@@ -1984,13 +1984,12 @@ impl Compiler<'_> {
         // Render with the resolved SHX primary, or with simplex plus the
         // CJK BIGFONT chain when the drawing's primary SHX is unavailable.
         if primary_shape.is_some() || !big_fonts.is_empty() || configured_big {
-            // If the STYLE's primary SHX lacks Western glyphs, use txt.shx
-            // for those characters. Keep an explicitly configured BIGFONT only
-            // for its intended CJK code-page glyphs.
-            let western_fallback = self.font_data("txt.shx")
+            // Keep the STYLE face for its own glyphs; use simplex only when
+            // that face does not contain a Western character.
+            let western_fallback = self.font_data("simplex.shx")
                 .and_then(super::shx::ShapeFont::load_bytes)
                 .or_else(|| {
-                    find_font_file(self.font_dirs, "txt.shx", &["shx", "shp"])
+                    find_font_file(self.font_dirs, "simplex.shx", &["shx", "shp"])
                         .and_then(|path| super::shx::ShapeFont::load(&path))
                 })?;
             let primary = primary_shape.unwrap_or_else(|| western_fallback.clone());
@@ -2003,8 +2002,8 @@ impl Compiler<'_> {
         if let Some(font) = primary_shape {
             return Some(FaceFont::Shape(font));
         }
-        // Use the automatically fetched txt.shx as the final Western fallback.
-        if let Some(bytes) = self.font_data("txt.shx") {
+        // Use the automatically fetched simplex.shx as the final Western fallback.
+        if let Some(bytes) = self.font_data("simplex.shx") {
             if let Some(font) = super::shx::ShapeFont::load_bytes(bytes) {
                 return Some(FaceFont::Shape(font));
             }

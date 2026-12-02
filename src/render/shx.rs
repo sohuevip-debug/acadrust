@@ -603,19 +603,18 @@ fn interpret_unifont_subshape(
     }
     let origin = Vector2::new(parent.x, parent.y);
     let parent_scale = parent.scale;
+    // UNIFONT subshapes are parsed as standalone glyphs with the pen
+    // initially down, regardless of the caller's current pen state. The
+    // caller's pen state is restored after insertion (MLightCAD behavior).
     let mut child = Pen {
         x: 0.0,
         y: 0.0,
-        down: parent.down,
+        down: true,
         scale: 1.0,
     };
     let mut child_stack = Vec::new();
     let mut child_strokes = Vec::new();
-    let mut child_current = if child.down {
-        vec![Vector2::new(0.0, 0.0)]
-    } else {
-        Vec::new()
-    };
+    let mut child_current = vec![Vector2::new(0.0, 0.0)];
     interpret_into(
         font, codes, depth, vertical_text, &mut child, &mut child_stack,
         &mut child_strokes, &mut child_current,

@@ -1890,16 +1890,15 @@ impl Compiler<'_> {
         }
         // The drawing's original txt-edri.shx is not always distributed.
         // Use simplex.shx consistently when that STYLE face is unavailable.
-        let western_fallback = self.font_data("simplex.shx")
-            .and_then(super::shx::ShapeFont::load_bytes)
-            .or_else(|| {
-                find_font_file(self.font_dirs, "simplex.shx", &["shx", "shp"])
-                    .and_then(|path| super::shx::ShapeFont::load(&path))
-            })
-            .or_else(|| self.font_data("txt.shx").and_then(super::shx::ShapeFont::load_bytes))
-            .or_else(|| {
-                find_font_file(self.font_dirs, "txt.shx", &["shx", "shp"])
-                    .and_then(|path| super::shx::ShapeFont::load(&path))
+        let western_fallback = ["isocp.shx", "romans.shx", "simplex.shx", "txt.shx"]
+            .iter()
+            .find_map(|name| {
+                self.font_data(name)
+                    .and_then(super::shx::ShapeFont::load_bytes)
+                    .or_else(|| {
+                        find_font_file(self.font_dirs, name, &["shx", "shp"])
+                            .and_then(|path| super::shx::ShapeFont::load(&path))
+                    })
             })?;
         let big_fonts = ["gbcbig.shx", "hztxt.shx", "hztxt2.shx"]
             .iter()
@@ -1992,16 +1991,15 @@ impl Compiler<'_> {
         if primary_shape.is_some() || !big_fonts.is_empty() || configured_big {
             // Keep the STYLE face for its own glyphs; use simplex only when
             // that face does not contain a Western character.
-            let western_fallback = self.font_data("simplex.shx")
-                .and_then(super::shx::ShapeFont::load_bytes)
-                .or_else(|| {
-                    find_font_file(self.font_dirs, "simplex.shx", &["shx", "shp"])
-                        .and_then(|path| super::shx::ShapeFont::load(&path))
-                })
-                .or_else(|| self.font_data("txt.shx").and_then(super::shx::ShapeFont::load_bytes))
-                .or_else(|| {
-                    find_font_file(self.font_dirs, "txt.shx", &["shx", "shp"])
-                        .and_then(|path| super::shx::ShapeFont::load(&path))
+            let western_fallback = ["isocp.shx", "romans.shx", "simplex.shx", "txt.shx"]
+                .iter()
+                .find_map(|name| {
+                    self.font_data(name)
+                        .and_then(super::shx::ShapeFont::load_bytes)
+                        .or_else(|| {
+                            find_font_file(self.font_dirs, name, &["shx", "shp"])
+                                .and_then(|path| super::shx::ShapeFont::load(&path))
+                        })
                 })?;
             let primary = primary_shape.unwrap_or_else(|| western_fallback.clone());
             return Some(FaceFont::ShapeWithBig {
@@ -2014,13 +2012,16 @@ impl Compiler<'_> {
             return Some(FaceFont::Shape(font));
         }
         // Use the automatically fetched simplex.shx as the final Western fallback.
-        if let Some(font) = self.font_data("simplex.shx")
-            .or_else(|| self.font_data("txt.shx"))
-            .and_then(super::shx::ShapeFont::load_bytes)
-            .or_else(|| find_font_file(self.font_dirs, "simplex.shx", &["shx", "shp"])
-                .and_then(|path| super::shx::ShapeFont::load(&path)))
-            .or_else(|| find_font_file(self.font_dirs, "txt.shx", &["shx", "shp"])
-                .and_then(|path| super::shx::ShapeFont::load(&path)))
+        if let Some(font) = ["isocp.shx", "romans.shx", "simplex.shx", "txt.shx"]
+            .iter()
+            .find_map(|name| {
+                self.font_data(name)
+                    .and_then(super::shx::ShapeFont::load_bytes)
+                    .or_else(|| {
+                        find_font_file(self.font_dirs, name, &["shx", "shp"])
+                            .and_then(|path| super::shx::ShapeFont::load(&path))
+                    })
+            })
         {
             return Some(FaceFont::Shape(font));
         }

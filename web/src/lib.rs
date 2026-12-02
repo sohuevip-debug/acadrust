@@ -885,7 +885,7 @@ pub fn pending_text_style_usage() -> Vec<String> {
 }
 
 /// Native ACAD_TABLE placement and dimensions, grouped by owning block.
-/// Each record contains 17 strings: block, handle, block name, insertion xyz,
+/// Each record contains 18 strings: block, handle, block name, insertion xyz,
 /// horizontal xyz, normal xyz, row/column counts, row heights, column widths,
 /// total width and total height.
 #[wasm_bindgen]

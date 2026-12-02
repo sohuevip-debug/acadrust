@@ -136,8 +136,6 @@ impl ShapeFont {
         let (mut strokes, pen_advance) = interpret(self, &shape.codes, 0, vertical_text);
         let min_y = strokes.iter().flatten().map(|point| point.y)
             .fold(f64::INFINITY, f64::min);
-        let max_y = strokes.iter().flatten().map(|point| point.y)
-            .fold(f64::NEG_INFINITY, f64::max);
         let unifont_shift = self.unifont && !self.unifont_baseline_origin;
         let shapes_top_origin = !self.unifont
             && self.bigfont.is_none()
@@ -896,7 +894,9 @@ mod tests {
                 extended: false, vertical: false, vertical_dual: false,
             }),
             baseline_ink_padding: 0.0,
-            unicode: false,
+            unifont: false,
+unifont_baseline_origin: false,
+unicode: false,
         };
         assert!((detect_bigfont_baseline_ink_padding(&font) - 10.0).abs() < 1e-9);
     }
@@ -913,7 +913,9 @@ mod tests {
                 extended: false, vertical: false, vertical_dual: false,
             }),
             baseline_ink_padding: 0.0,
-            unicode: false,
+            unifont: false,
+unifont_baseline_origin: false,
+unicode: false,
         };
         assert_eq!(detect_bigfont_baseline_ink_padding(&font), 0.0);
         font.bigfont = None;
@@ -971,6 +973,32 @@ mod tests {
     }
 
     #[test]
+    fn shape_zero_metadata_uses_base_up_after_info_terminator() {
+        let mut info: Vec<i16> = b"AutoCAD shape font".iter().map(|byte| *byte as i16).collect();
+        info.extend([13, 33, 7, 2]);
+        assert_eq!(parse_shape_font_metrics(&info), (33.0, 7.0, true));
+    }
+
+    #[test]
+    fn unifont_baseline_origin_detection_honors_dual_orientation() {
+        let mut shapes = HashMap::new();
+        shapes.insert(65, ShapeDef { codes: vec![8, 0, 246, 1, 8, 0, 2, 0] });
+        let font = ShapeFont {
+            above: 10.0,
+            base_down: 2.0,
+            shapes,
+            names: HashMap::new(),
+            bigfont: None,
+            baseline_ink_padding: 0.0,
+            unifont: true,
+            unifont_baseline_origin: false,
+            unicode: true,
+        };
+        assert!(detect_unifont_baseline_origin(&font, true));
+        assert!(!detect_unifont_baseline_origin(&font, false));
+    }
+
+    #[test]
     fn shp_letter_advances_and_strokes() {
         let font =
             parse_shp("*0,4,TEST\n6,2,0,0\n*65,12,A\n1,8,(4,6),8,(4,-6),2,8,(2,0),0\n").unwrap();
@@ -993,6 +1021,7 @@ mod tests {
         );
         let font = ShapeFont {
             above: 64.0,
+            base_down: 0.0,
             shapes,
             names: HashMap::new(),
             bigfont: Some(BigFontMetrics {
@@ -1004,7 +1033,10 @@ mod tests {
                 vertical: false,
                 vertical_dual: false,
             }),
-            unicode: false,
+            baseline_ink_padding: 0.0,
+unifont: false,
+unifont_baseline_origin: false,
+unicode: false,
         };
         let (strokes, advance) = font.glyph(0x4e2d);
         assert_eq!(strokes.len(), 1);
@@ -1102,6 +1134,7 @@ mod tests {
         });
         let font = ShapeFont {
             above: 64.0,
+            base_down: 0.0,
             shapes,
             names: HashMap::new(),
             bigfont: Some(BigFontMetrics {
@@ -1113,7 +1146,10 @@ mod tests {
                 vertical: true,
                 vertical_dual: true,
             }),
-            unicode: false,
+            baseline_ink_padding: 0.0,
+unifont: false,
+unifont_baseline_origin: false,
+unicode: false,
         };
         let (strokes, _) = font.glyph(0x4e2d);
         assert_eq!(strokes.len(), 1);
@@ -1142,6 +1178,7 @@ mod tests {
         });
         let font = ShapeFont {
             above: 64.0,
+            base_down: 0.0,
             shapes,
             names: HashMap::new(),
             bigfont: Some(BigFontMetrics {
@@ -1153,7 +1190,10 @@ mod tests {
                 vertical: false,
                 vertical_dual: false,
             }),
-            unicode: false,
+            baseline_ink_padding: 0.0,
+unifont: false,
+unifont_baseline_origin: false,
+unicode: false,
         };
         let (strokes, _) = font.glyph(0x4e2d);
         assert_eq!(strokes.len(), 1);

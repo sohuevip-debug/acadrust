@@ -961,8 +961,8 @@ pub fn compiled_scene_json() -> Result<String, JsValue> {
                 "normal": [g.normal.x, g.normal.y, g.normal.z],
                 "font": g.font,
                 "font_path": g.font_path.to_string_lossy(),
-                "source_handle": format!("{:X}", g.source.handle.as_u64()),
-                "insert_path": g.source.insert_path.iter().map(|h| format!("{:X}", h.as_u64())).collect::<Vec<_>>(),
+                "source_handle": format!("{:X}", g.source.handle.value()),
+                "insert_path": g.source.insert_path.iter().map(|h| format!("{:X}", h.value())).collect::<Vec<_>>(),
                 "rgb": if g.aci7 { [255, 255, 255] } else { g.rgb },
                 "opacity": g.opacity
             })

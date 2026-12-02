@@ -12,12 +12,17 @@ use crate::types::Vector2;
 
 #[derive(Clone, Debug)]
 pub(crate) struct ShapeFont {
+    /// SHX shape #0 cap-height (baseUp), not the first byte of its info string.
     above: f64,
+    base_down: f64,
     shapes: HashMap<u16, ShapeDef>,
     names: HashMap<String, u16>,
     bigfont: Option<BigFontMetrics>,
     /// Native-unit baseline ink padding detected from representative BIGFONT glyphs.
     baseline_ink_padding: f64,
+    /// UNIFONT stores top-origin glyphs unless its metadata/drawing uses baseline origin.
+    unifont: bool,
+    unifont_baseline_origin: bool,
     /// Unicode SHX uses 16-bit shape numbers for subshape references.
     unicode: bool,
 }
@@ -129,10 +134,18 @@ impl ShapeFont {
             return (Vec::new(), self.above() * 0.6);
         };
         let (mut strokes, pen_advance) = interpret(self, &shape.codes, 0, vertical_text);
-        if self.baseline_ink_padding > 0.0 {
-            for point in strokes.iter_mut().flatten() {
-                point.y -= self.baseline_ink_padding;
-            }
+        let min_y = strokes.iter().flatten().map(|point| point.y)
+            .fold(f64::INFINITY, f64::min);
+        let max_y = strokes.iter().flatten().map(|point| point.y)
+            .fold(f64::NEG_INFINITY, f64::max);
+        let unifont_shift = self.unifont && !self.unifont_baseline_origin;
+        let shapes_top_origin = !self.unifont
+            && self.bigfont.is_none()
+            && self.shapes.contains_key(&0)
+            && min_y < -(self.base_down + self.above * 0.2);
+        let baseline_shift = if unifont_shift || shapes_top_origin { self.above } else { 0.0 };
+        for point in strokes.iter_mut().flatten() {
+            point.y += baseline_shift - self.baseline_ink_padding;
         }
         // BigFont CJK cells are fixed-width. Its shared 0x8E/0x8F prologue
         // and epilogue deliberately return the pen to the cell origin after
@@ -214,17 +227,20 @@ fn parse_shp(text: &str) -> Option<ShapeFont> {
     let above = shapes
         .get(&0)
         .and_then(|shape| shape.codes.first().copied())
-        .unwrap_or(1)
+        .unwrap_or(8)
         .max(1) as f64;
     // Unicode SHP files use shape numbers above the legacy 8-bit range;
     // their code-7 subshape references therefore carry two bytes as well.
     let unicode = shapes.keys().any(|number| *number > 255);
     Some(ShapeFont {
         above,
+        base_down: 0.0,
         shapes,
         names,
         bigfont: None,
         baseline_ink_padding: 0.0,
+        unifont: false,
+        unifont_baseline_origin: false,
         unicode,
     })
 }
@@ -289,12 +305,22 @@ pub(super) fn parse_shx(data: &[u8]) -> Option<ShapeFont> {
         }
         shapes.insert(number, ShapeDef { codes });
     }
-    let above = shapes
-        .get(&0)
-        .and_then(|shape| shape.codes.first().copied())
-        .unwrap_or(1)
-        .max(1) as f64;
-    Some(ShapeFont { above, shapes, names, bigfont: None, baseline_ink_padding: 0.0, unicode })
+    let (above, base_down, dual_orientation) = parse_shape_font_metrics(
+        shapes.get(&0).map(|shape| shape.codes.as_slice()).unwrap_or(&[]),
+    );
+    let mut font = ShapeFont {
+        above,
+        base_down,
+        shapes,
+        names,
+        bigfont: None,
+        baseline_ink_padding: 0.0,
+        unifont: unicode,
+        unifont_baseline_origin: false,
+        unicode,
+    };
+    font.unifont_baseline_origin = detect_unifont_baseline_origin(&font, dual_orientation);
+    Some(font)
 }
 
 fn parse_bigfont(data: &[u8], content_start: usize) -> Option<ShapeFont> {
@@ -338,12 +364,59 @@ fn parse_bigfont(data: &[u8], content_start: usize) -> Option<ShapeFont> {
         above,
         shapes,
         names: HashMap::new(),
+        base_down: metrics.map(|m| m.base_down).unwrap_or(0.0),
         bigfont: metrics,
         baseline_ink_padding: 0.0,
+        unifont: false,
+        unifont_baseline_origin: false,
         unicode: false,
     };
     font.baseline_ink_padding = detect_bigfont_baseline_ink_padding(&font);
     Some(font)
+}
+
+/// Read shape #0 metadata using the SHX specification: the cap-height and
+/// descender bytes follow the info string's CR/LF/NUL terminator.
+fn parse_shape_font_metrics(codes: &[i16]) -> (f64, f64, bool) {
+    let Some(index) = codes.iter().position(|value| matches!(*value as u8, 0x0d | 0x0a | 0x00)) else {
+        return (8.0, 2.0, false);
+    };
+    if index + 3 >= codes.len() {
+        return (8.0, 2.0, false);
+    }
+    let base_up = codes[index + 1] as u8 as f64;
+    let base_down = codes[index + 2] as u8 as f64;
+    let modes = codes[index + 3] as u8;
+    (
+        if base_up > 0.0 { base_up } else { 8.0 },
+        base_down,
+        modes == 2,
+    )
+}
+
+/// UNIFONTs with mode 2 (dual orientation) already use baseline-origin
+/// horizontal glyphs. Otherwise inspect the stock ASCII samples as upstream does.
+fn detect_unifont_baseline_origin(font: &ShapeFont, dual_orientation: bool) -> bool {
+    if !font.unifont {
+        return false;
+    }
+    if dual_orientation {
+        return true;
+    }
+    let threshold = -(font.base_down + font.above * 0.05);
+    for code in [48_u16, 65, 78, 49] {
+        let Some(shape) = font.shapes.get(&code) else { continue; };
+        let (strokes, _) = interpret(font, &shape.codes, 0, false);
+        let min_y = strokes.iter().flatten().map(|point| point.y)
+            .fold(f64::INFINITY, f64::min);
+        let max_y = strokes.iter().flatten().map(|point| point.y)
+            .fold(f64::NEG_INFINITY, f64::max);
+        let ink_height = max_y - min_y;
+        if min_y >= threshold && ink_height >= font.above * 0.05 {
+            return true;
+        }
+    }
+    false
 }
 
 fn consider_bigfont_baseline_sample(
@@ -815,6 +888,7 @@ mod tests {
         }
         let font = ShapeFont {
             above: 100.0,
+            base_down: 0.0,
             shapes,
             names: HashMap::new(),
             bigfont: Some(BigFontMetrics {
@@ -831,6 +905,7 @@ mod tests {
     fn bigfont_with_descender_band_does_not_receive_ink_padding() {
         let mut font = ShapeFont {
             above: 100.0,
+            base_down: 20.0,
             shapes: HashMap::new(),
             names: HashMap::new(),
             bigfont: Some(BigFontMetrics {

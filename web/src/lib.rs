@@ -34,6 +34,8 @@ fn wgpu_webgl_version() -> u32 {
 thread_local! {
     static PENDING_DOCUMENT: RefCell<Option<CadDocument>> = const { RefCell::new(None) };
     static PENDING_COMPILED: RefCell<Option<(CadDocument, CompileOptions, Scene)>> = const { RefCell::new(None) };
+    static PENDING_FONT_FILES: RefCell<Vec<(String, Vec<u8>, String)>> = const { RefCell::new(Vec::new()) };
+    static PENDING_FONT_ALIASES: RefCell<Vec<(String, String)>> = const { RefCell::new(Vec::new()) };
     static VIEWER_INIT_STAGE: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
@@ -835,23 +837,81 @@ pub fn parse_document_from_file(bytes: Vec<u8>, file_name: String) -> Result<usi
     };
     let entity_count = document.entities().count();
     PENDING_DOCUMENT.with(|slot| *slot.borrow_mut() = Some(document));
+    PENDING_FONT_FILES.with(|slot| slot.borrow_mut().clear());
+    PENDING_FONT_ALIASES.with(|slot| slot.borrow_mut().clear());
     Ok(entity_count)
 }
 
-/// Compile the pending parsed document, without initializing WebGL.
+/// Text style font references available before scene compilation.
+#[wasm_bindgen]
+pub fn pending_text_style_info() -> Vec<String> {
+    PENDING_DOCUMENT.with(|slot| slot.borrow().as_ref().map(|document| {
+        document.text_styles.iter().flat_map(|style| [
+            style.name.clone(), style.font_file.clone(), style.big_font_file.clone(),
+            style.true_type_font.clone(), style.is_shape_file.to_string(),
+        ]).collect()
+    }).unwrap_or_default())
+}
+
+#[wasm_bindgen]
+pub fn pending_add_font_resource(name: String, bytes: Vec<u8>, encoding: String) {
+    PENDING_FONT_FILES.with(|slot| {
+        let mut files = slot.borrow_mut();
+        files.retain(|(existing, _, _)| !existing.eq_ignore_ascii_case(&name));
+        files.push((name, bytes, encoding));
+    });
+}
+
+#[wasm_bindgen]
+pub fn pending_add_font_alias(alias: String, target: String) {
+    PENDING_FONT_ALIASES.with(|slot| {
+        let mut aliases = slot.borrow_mut();
+        aliases.retain(|(existing, _)| !existing.eq_ignore_ascii_case(&alias));
+        aliases.push((alias, target));
+    });
+}
+
+/// Compile the parsed document after all requested SHX resources are registered.
 #[wasm_bindgen]
 pub fn compile_pending_document() -> Result<usize, JsValue> {
     let document = PENDING_DOCUMENT.with(|slot| slot.borrow_mut().take())
         .ok_or_else(|| js_error("没有可编译的图纸，请重新打开文件"))?;
     let mut options = CompileOptions::default();
-    // Keep pathological drawings responsive in the browser. The renderer
-    // records VERTEX_BUDGET_EXCEEDED when this limit is reached.
     options.max_vertices = Some(500_000);
+    PENDING_FONT_FILES.with(|slot| {
+        for (name, bytes, encoding) in slot.borrow().iter() {
+            options.font_files.push((name.clone(), bytes.clone()));
+            if !encoding.is_empty() { options.font_encodings.push((name.clone(), encoding.clone())); }
+        }
+    });
+    PENDING_FONT_ALIASES.with(|slot| {
+        for (alias, target) in slot.borrow().iter() {
+            options.font_aliases.push((alias.clone(), target.clone()));
+            if let Some((_, encoding)) = options.font_encodings.iter()
+                .find(|(name, _)| name.eq_ignore_ascii_case(target)).cloned() {
+                if !encoding.is_empty() { options.font_encodings.push((alias.clone(), encoding)); }
+            }
+        }
+    });
     let scene = compile(&document, &options);
     let primitive_count = scene.strokes.len() + scene.fills.len()
         + scene.glyphs.len() + scene.pictures.len();
     PENDING_COMPILED.with(|slot| *slot.borrow_mut() = Some((document, options, scene)));
     Ok(primitive_count)
+}
+
+#[wasm_bindgen]
+pub fn pending_font_resource_report() -> Vec<String> {
+    const SAMPLE: &str = "图层颜色白色黄色蓝色洋红";
+    PENDING_FONT_FILES.with(|slot| slot.borrow().iter().flat_map(|(name, bytes, encoding)| {
+        let enc = if encoding.is_empty() { "gbk" } else { encoding.as_str() };
+        let parsed = acadrust::render::inspect_shx_font(bytes, enc, SAMPLE);
+        let (shapes, hits, status) = match parsed {
+            Some((shapes, hits)) => (shapes, hits, "parsed"),
+            None => (0, 0, "parse-failed"),
+        };
+        [name.clone(), bytes.len().to_string(), shapes.to_string(), hits.to_string(), status.to_string()]
+    }).collect())
 }
 
 

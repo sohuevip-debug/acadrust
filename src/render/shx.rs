@@ -729,7 +729,7 @@ fn interpret_into(
                 } else {
                     let number = if font.unicode {
                         let second = next(codes, &mut index) as u8;
-                        u16::from_le_bytes([first, second])
+                        u16::from_be_bytes([first, second])
                     } else {
                         first as u16
                     };
@@ -1411,10 +1411,10 @@ mod tests {
         data.extend_from_slice(&0_u16.to_le_bytes());
         data.extend_from_slice(&5_u16.to_le_bytes());
         data.extend_from_slice(b"UFNT\0");
-        // 'A' calls shape 0x1234 using a two-byte little-endian shape number.
+        // 'A' calls shape 0x1234 using a two-byte big-endian UNIFONT reference.
         data.extend_from_slice(&65_u16.to_le_bytes());
         data.extend_from_slice(&6_u16.to_le_bytes());
-        data.extend_from_slice(&[b'A', 0, 7, 0x34, 0x12, 0]);
+        data.extend_from_slice(&[b'A', 0, 7, 0x12, 0x34, 0]);
         // The referenced subshape draws a five-unit horizontal stroke.
         data.extend_from_slice(&0x1234_u16.to_le_bytes());
         data.extend_from_slice(&10_u16.to_le_bytes());

@@ -958,6 +958,36 @@ mod table_render_tests {
     }
 
     #[test]
+    fn bottom_up_table_uses_lower_left_insertion_point() {
+        let mut table = Table::new(Vector3::ZERO, 1, 2);
+        table.set_uniform_row_height(1.0);
+        table.set_cell_text(0, 0, "bottom row");
+        table.set_cell_text(1, 0, "top row");
+        let style = TableStyle {
+            flow_direction: TableFlowDirection::Up,
+            ..TableStyle::new("BottomUp")
+        };
+
+        let parts = explode_table_with_style(&table, Some(&style));
+        let mut ys = parts.iter().filter_map(|part| match part {
+            EntityType::Line(line) => Some([line.start.y, line.end.y]),
+            _ => None,
+        }).flatten().collect::<Vec<_>>();
+        ys.sort_by(f64::total_cmp);
+        assert!((ys[0] - 0.0).abs() < 1e-9);
+        assert!((ys[ys.len() - 1] - 2.0).abs() < 1e-9);
+
+        let mut text_y = parts.iter().filter_map(|part| match part {
+            EntityType::MText(text) => Some(text.insertion_point.y),
+            _ => None,
+        }).collect::<Vec<_>>();
+        text_y.sort_by(f64::total_cmp);
+        assert_eq!(text_y.len(), 2);
+        assert!((text_y[0] - 0.5).abs() < 1e-9);
+        assert!((text_y[1] - 1.5).abs() < 1e-9);
+    }
+
+    #[test]
     fn non_merged_first_row_keeps_its_internal_column_edge() {
         let mut table = Table::new(Vector3::ZERO, 2, 2);
         table.set_cell_text(0, 0, "普通表头");

@@ -95,6 +95,7 @@
         parse_document_from_file,
         compile_pending_document,
         create_viewer_from_compiled,
+        viewer_init_stage,
       } = await import(
         new URL(`./pkg/acadrust_wasm_viewer.js?v=${pkgVersion}`, import.meta.url)
       );
@@ -361,7 +362,28 @@
           setStatus(`图形编译完成（${primitiveCount} 个图元，${(compileDurationMs / 1000).toFixed(2)} 秒），正在初始化 WebGL2…`);
           await new Promise(resolve => requestAnimationFrame(resolve));
           const gpuStartedAt = performance.now();
-          pendingViewer = await create_viewer_from_compiled(canvas);
+          let initDone = false;
+          let initViewer = null;
+          let initError = null;
+          create_viewer_from_compiled(canvas).then(
+            result => { initViewer = result; initDone = true; },
+            error => { initError = error; initDone = true; },
+          );
+          let lastInitStage = "";
+          while (!initDone) {
+            await new Promise(resolve => setTimeout(resolve, 500));
+            if (serial !== loadSerial) return;
+            const stage = viewer_init_stage();
+            const elapsed = ((performance.now() - gpuStartedAt) / 1000).toFixed(1);
+            if (stage !== lastInitStage) {
+              lastInitStage = stage;
+              setStatus(`WebGL2 初始化（${elapsed} 秒）：${stage}…`);
+            } else if (Number(elapsed) >= 10) {
+              setStatus(`WebGL2 初始化仍在等待（${elapsed} 秒）：${stage}…`);
+            }
+          }
+          if (initError) throw initError;
+          pendingViewer = initViewer;
           const gpuDurationMs = Math.round(performance.now() - gpuStartedAt);
           if (serial !== loadSerial) { disposeViewer(pendingViewer); return; }
           setStatus(`WebGL2 初始化完成（${(gpuDurationMs / 1000).toFixed(2)} 秒），正在匹配 SHX 字体…`);

@@ -3,7 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { PNG } from "pngjs";
 import path from "node:path";
 
-// Capture both overview and magnified detail from the real WebGPU canvas.
+// Capture overview and magnified detail from the actual Three.js WebGL canvas.
 const drawings = process.argv.slice(2);
 if (!drawings.length) throw new Error("Pass one or more DWG/DXF paths.");
 await mkdir("artifacts", { recursive: true });
@@ -13,10 +13,10 @@ const browser = await chromium.launch({
   args: [
     "--no-sandbox",
     "--disable-dev-shm-usage",
-    "--enable-unsafe-webgpu",
-    "--enable-unsafe-swiftshader",
+    "--enable-webgl",
+    "--use-gl=angle",
     "--use-angle=swiftshader",
-    "--enable-features=Vulkan",
+    "--enable-unsafe-swiftshader",
   ],
 });
 const page = await browser.newPage({ viewport: { width: 1600, height: 1000 }, deviceScaleFactor: 1 });
@@ -31,18 +31,16 @@ try {
   const gpuEnvironment = await page.evaluate(async () => {
     const canvas = document.querySelector("#canvas");
     const rect = canvas.getBoundingClientRect();
-    let adapter = null;
-    let adapterError = null;
-    try {
-      const gpuAdapter = await navigator.gpu?.requestAdapter();
-      if (gpuAdapter) {
-        const info = await gpuAdapter.requestAdapterInfo();
-        adapter = { vendor: info.vendor, architecture: info.architecture, device: info.device, description: info.description, features: [...gpuAdapter.features] };
-      } else adapterError = "requestAdapter returned null";
-    } catch (error) { adapterError = String(error); }
-    return { webgpu: !!navigator.gpu, adapter, adapterError, canvas: { width: canvas.width, height: canvas.height, cssWidth: rect.width, cssHeight: rect.height, dpr: devicePixelRatio } };
+    const gl = canvas.getContext("webgl2") || canvas.getContext("webgl");
+    const glInfo = gl ? {
+      version: gl.getParameter(gl.VERSION),
+      renderer: gl.getParameter(gl.RENDERER),
+      vendor: gl.getParameter(gl.VENDOR)
+    } : null;
+    return { webgl: !!gl, glInfo, canvas: { width: canvas.width, height: canvas.height, cssWidth: rect.width, cssHeight: rect.height, dpr: devicePixelRatio } };
   });
-  console.log("WEBGPU ENV " + JSON.stringify(gpuEnvironment));
+  console.log("WEBGL ENV " + JSON.stringify(gpuEnvironment));
+  if (!gpuEnvironment.webgl) throw new Error("Three.js WebGL context is unavailable: " + JSON.stringify(gpuEnvironment));
   for (const drawing of drawings) {
     const name = path.basename(drawing);
     console.log(`OPEN ${name}`);

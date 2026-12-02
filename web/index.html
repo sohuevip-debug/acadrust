@@ -670,15 +670,16 @@
           const textStyleUsage = pending_text_style_usage();
           const rawTables = pending_table_info();
           const tableInfo = [];
-          for (let i = 0; i + 17 < rawTables.length; i += 18) {
+          for (let i = 0; i + 19 < rawTables.length; i += 20) {
             tableInfo.push({
               block: rawTables[i], handle: rawTables[i + 1], blockName: rawTables[i + 2],
-              insertionPoint: rawTables.slice(i + 3, i + 6).map(Number),
-              horizontalDirection: rawTables.slice(i + 6, i + 9).map(Number),
-              normal: rawTables.slice(i + 9, i + 12).map(Number),
-              rows: Number(rawTables[i + 12]), columns: Number(rawTables[i + 13]),
-              rowHeights: rawTables[i + 14], columnWidths: rawTables[i + 15],
-              width: Number(rawTables[i + 16]), height: Number(rawTables[i + 17])
+              styleName: rawTables[i + 3], flowDirection: rawTables[i + 4],
+              insertionPoint: rawTables.slice(i + 5, i + 8).map(Number),
+              horizontalDirection: rawTables.slice(i + 8, i + 11).map(Number),
+              normal: rawTables.slice(i + 11, i + 14).map(Number),
+              rows: Number(rawTables[i + 14]), columns: Number(rawTables[i + 15]),
+              rowHeights: rawTables[i + 16], columnWidths: rawTables[i + 17],
+              width: Number(rawTables[i + 18]), height: Number(rawTables[i + 19])
             });
           }
           const parseDurationMs = Math.round(performance.now() - parseStartedAt);
@@ -752,7 +753,7 @@
           }
         }
         const tableRows = data.tables.map(table =>
-          `[${table.block}] ACAD_TABLE #${table.handle} block=${table.blockName || "(none)"} origin=(${table.insertionPoint.join(", ")}) rows=${table.rows} cols=${table.columns} size=(${table.width} x ${table.height}) rowHeights=[${table.rowHeights}] colWidths=[${table.columnWidths}]`
+          `[${table.block}] ACAD_TABLE #${table.handle} style=${table.styleName || "(none)"} flow=${table.flowDirection} block=${table.blockName || "(none)"} origin=(${table.insertionPoint.join(", ")}) rows=${table.rows} cols=${table.columns} size=(${table.width} x ${table.height}) rowHeights=[${table.rowHeights}] colWidths=[${table.columnWidths}]`
         );
         diagnosticsOutput.textContent = [
           `图纸: ${data.drawing}`,

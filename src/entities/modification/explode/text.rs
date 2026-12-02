@@ -46,8 +46,8 @@ pub(super) fn explode_mtext(mtext: &MText) -> Vec<EntityType> {
     }) {
         return explode_formatted_mtext(mtext, &formatted);
     }
-    // One TEXT per line: formatting codes removed, paragraphs and (approximate)
-    // word wrapping at the reference rectangle width, aligned by the attachment point.
+    // One TEXT per explicit paragraph line. The renderer performs wrapping only
+    // after resolving the actual SHX/BigFont faces and measuring glyph advances.
     let plain = crate::entities::mtext_format::parse_mtext(&mtext.value, true).to_plain_text();
     let height = if mtext.height > 0.0 {
         mtext.height
@@ -137,7 +137,6 @@ pub(super) fn explode_formatted_mtext(
     let column_width = (mtext.rectangle_width + mtext.column_data.gutter).max(0.0);
     let mut result = Vec::new();
     for (paragraph_index, paragraph) in document.paragraphs.iter().enumerate() {
-        let mut advance = 0.0;
         let (column_index, row_index) =
             mtext_column_layout(mtext, document.paragraphs.len(), paragraph_index);
         let y = -(row_index as f64) * spacing - base_height;
@@ -159,7 +158,9 @@ pub(super) fn explode_formatted_mtext(
             let width_factor = span.properties.width_factor.unwrap_or(1.0).max(1e-9);
             let rotation =
                 mtext.rotation + span.properties.oblique_angle.unwrap_or(0.0).to_radians();
-            let point = mtext.insertion_point + column_offset + y_axis * y + x_axis * advance;
+            // All spans in a paragraph share the same origin. The renderer's
+            // font-aware MTEXT layout pass positions each span using real glyph advances.
+            let point = mtext.insertion_point + column_offset + y_axis * y;
             let mut text = Text {
                 common: inherit_common(&mtext.common),
                 value,
@@ -191,7 +192,6 @@ pub(super) fn explode_formatted_mtext(
                 };
             }
             result.push(EntityType::Text(text));
-            advance += span.text.chars().count() as f64 * height * 0.6 * width_factor;
         }
     }
     result

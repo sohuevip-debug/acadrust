@@ -118,6 +118,8 @@ export class CadFontLoader {
       catalog = await this.loadCatalog();
     } catch (error) {
       console.warn("CAD font catalog unavailable; using built-in stroke fallback.", error);
+      // The scene must still be compiled when the external font catalog is offline.
+      viewer.apply_font_resources();
       return { loaded: 0, missing: [...requested], failed: [], parsed: [] };
     }
 

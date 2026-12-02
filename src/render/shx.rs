@@ -578,6 +578,62 @@ fn interpret(font: &ShapeFont, codes: &[i16], depth: u32, vertical_text: bool) -
 /// subroutines: they share the pen position, pen state, scale and push/pop
 /// stack with the calling glyph. In particular gbcbig's 0x8E and 0x8F
 /// routines establish and restore the scale around each CJK glyph.
+/// Execute a UNIFONT subshape in its own interpreter state, inheriting
+/// only the parent's pen visibility and scale. UNIFONT subshapes are inserted
+/// at the current point and return their endpoint to the parent; their stack,
+/// local pen toggles and scale changes must not leak into the parent program.
+fn interpret_unifont_subshape(
+    font: &ShapeFont,
+    codes: &[i16],
+    depth: u32,
+    vertical_text: bool,
+    parent: &mut Pen,
+    strokes: &mut Vec<Vec<Vector2>>,
+    current: &mut Vec<Vector2>,
+) {
+    if depth > 8 {
+        return;
+    }
+    let origin = Vector2::new(parent.x, parent.y);
+    let parent_scale = parent.scale;
+    let mut child = Pen {
+        x: 0.0,
+        y: 0.0,
+        down: parent.down,
+        scale: 1.0,
+    };
+    let mut child_stack = Vec::new();
+    let mut child_strokes = Vec::new();
+    let mut child_current = if child.down {
+        vec![Vector2::ZERO]
+    } else {
+        Vec::new()
+    };
+    interpret_into(
+        font, codes, depth, vertical_text, &mut child, &mut child_stack,
+        &mut child_strokes, &mut child_current,
+    );
+    finish(&mut child_current, &mut child_strokes);
+    if child_strokes.is_empty() {
+        return;
+    }
+
+    finish(current, strokes);
+    for mut chain in child_strokes {
+        for point in &mut chain {
+            *point = origin + *point * parent_scale;
+        }
+        if chain.len() >= 2 {
+            strokes.push(chain);
+        }
+    }
+    parent.x = origin.x + child.x * parent_scale;
+    parent.y = origin.y + child.y * parent_scale;
+    if parent.down {
+        current.push(Vector2::new(parent.x, parent.y));
+    }
+}
+
 fn interpret_into(
     font: &ShapeFont,
     codes: &[i16],
@@ -671,9 +727,24 @@ fn interpret_into(
                         first as u16
                     };
                     if let Some(shape) = font.shapes.get(&number) {
-                        // SHX subshapes execute in the caller's state, so pen
-                        // position, draw mode, scale and stack remain shared.
-                        interpret_into(font, &shape.codes, depth + 1, vertical_text, pen, stack, strokes, current);
+                        if font.unifont {
+                            // UNIFONT subshapes are parsed as independent glyph
+                            // programs at the parent's current point. They inherit
+                            // the parent's pen-down state and scale, but must not
+                            // share its stack or mutate its pen state. This matches
+                            // MLightCAD's UNIFONT subshape execution and prevents
+                            // nested ASCII glyph components (e.g. D/0) from
+                            // corrupting the caller's strokes.
+                            interpret_unifont_subshape(
+                                font, &shape.codes, depth + 1, vertical_text,
+                                pen, strokes, current,
+                            );
+                        } else {
+                            // Legacy SHAPES and BIGFONT routines execute in the
+                            // caller's state (notably gbcbig's 0x8E/0x8F scale
+                            // setup/restore routines).
+                            interpret_into(font, &shape.codes, depth + 1, vertical_text, pen, stack, strokes, current);
+                        }
                     }
                 }
             }

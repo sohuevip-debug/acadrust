@@ -101,6 +101,7 @@
     <script type="module">
       // A dev server may serve cached artifacts after a rebuild. Version the
       // module URL so a fresh wasm-bindgen output is always picked up.
+      import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.182.0/build/three.module.js";
       import { installAutomaticFonts } from "./src/font_loader.js";
 
       const status = document.querySelector("#status");
@@ -110,11 +111,118 @@
         default: init,
         parse_document_from_file,
         compile_pending_document,
-        create_viewer_from_compiled,
-        viewer_init_stage,
+        compiled_scene_json,
+        pending_text_style_info,
+        pending_add_font_resource,
+        pending_add_font_alias,
+        pending_font_resource_report,
       } = await import(
         new URL(`./pkg/acadrust_wasm_viewer.js?v=${pkgVersion}`, import.meta.url)
       );
+
+      class ThreeCadViewer {
+        constructor(canvas, data, fontReport) {
+          this.canvas = canvas;
+          this.data = data;
+          this.fontReport = fontReport || [];
+          this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: "high-performance" });
+          this.renderer.setPixelRatio(1);
+          this.renderer.setClearColor(0xffffff, 1);
+          this.scene = new THREE.Scene();
+          this.scene.background = new THREE.Color(0xffffff);
+          this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, -1e12, 1e12);
+          this.camera.position.set(0, 0, 1000);
+          this.camera.up.set(0, 1, 0);
+          this.groups = new Map();
+          this.layers = [...new Set([...(data.strokes || []).map(x => x.layer), ...(data.fills || []).map(x => x.layer)])].sort();
+          this.layers.forEach(name => { const g = new THREE.Group(); g.name = name; this.groups.set(name, g); this.scene.add(g); });
+          for (const fill of data.fills || []) {
+            const positions = fill.points.flat();
+            if (!positions.length) continue;
+            const geometry = new THREE.BufferGeometry();
+            geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+            const color = new THREE.Color().setRGB(fill.rgb[0]/255, fill.rgb[1]/255, fill.rgb[2]/255);
+            const material = new THREE.MeshBasicMaterial({ color, transparent: fill.opacity < 1, opacity: fill.opacity, side: THREE.DoubleSide, depthWrite: false });
+            const mesh = new THREE.Mesh(geometry, material);
+            (this.groups.get(fill.layer) || this.scene).add(mesh);
+          }
+          for (const stroke of data.strokes || []) {
+            const pts = stroke.points.slice();
+            if (stroke.closed && pts.length > 2) pts.push(pts[0]);
+            if (pts.length < 2) continue;
+            const geometry = new THREE.BufferGeometry().setFromPoints(pts.map(p => new THREE.Vector3(p[0], p[1], p[2])));
+            const material = new THREE.LineBasicMaterial({ color: new THREE.Color().setRGB(stroke.rgb[0]/255, stroke.rgb[1]/255, stroke.rgb[2]/255), transparent: stroke.opacity < 1, opacity: stroke.opacity, depthTest: false });
+            const line = new THREE.Line(geometry, material);
+            (this.groups.get(stroke.layer) || this.scene).add(line);
+          }
+          this.width = Math.max(1, canvas.width); this.height = Math.max(1, canvas.height);
+          this.resize(this.width, this.height);
+          this.fit();
+        }
+        render() { this.renderer.render(this.scene, this.camera); }
+        resize(w,h) { this.width=Math.max(1,w); this.height=Math.max(1,h); this.renderer.setSize(this.width,this.height,false); this.updateProjection(); this.render(); }
+        updateProjection() {
+          const aspect=this.width/this.height, span=this._span || 100;
+          const halfH=span/2, halfW=halfH*aspect;
+          this.camera.left=-halfW; this.camera.right=halfW; this.camera.top=halfH; this.camera.bottom=-halfH;
+          this.camera.updateProjectionMatrix();
+        }
+        fit() {
+          const b=this.data.bounds;
+          if (!b) { this.camera.position.set(0,0,1000); this._center=[0,0]; this._span=100; this.updateProjection(); this.render(); return; }
+          const min=b.min, max=b.max, w=Math.max(1e-6,max[0]-min[0]), h=Math.max(1e-6,max[1]-min[1]);
+          this._center=[(min[0]+max[0])/2,(min[1]+max[1])/2];
+          this._span=Math.max(h,w/(this.width/this.height))*1.08;
+          this.camera.position.set(this._center[0],this._center[1],1000);
+          this.camera.zoom=1; this.camera.rotation.z=0; this.updateProjection(); this.render();
+        }
+        home(){ this.fit(); }
+        zoom_at(factor,x,y) {
+          const before=this.screen_to_view_plane(x,y);
+          this.camera.zoom=Math.max(1e-9,Math.min(1e12,this.camera.zoom/factor));
+          this.camera.updateProjectionMatrix();
+          const after=this.screen_to_view_plane(x,y);
+          this.camera.position.x += before[0]-after[0]; this.camera.position.y += before[1]-after[1];
+          this.render();
+        }
+        navigate(factor,x,y,dx,dy) {
+          if(factor!==1) this.zoom_at(factor,x,y);
+          const scale=this._span/(this.camera.zoom*this.height);
+          this.camera.position.x -= dx*scale;
+          this.camera.position.y += dy*scale;
+          this.render();
+        }
+        pan(dx,dy){ this.navigate(1,0,0,dx,dy); }
+        roll(radians){ this.camera.rotation.z += radians; this.render(); }
+        rotate_at(radians){ this.roll(radians); }
+        screen_to_view_plane(x,y) {
+          const v=new THREE.Vector3((x/this.width)*2-1,1-(y/this.height)*2,0);
+          v.unproject(this.camera); return [v.x,v.y,0];
+        }
+        layout_names(){ return ["Model"]; }
+        set_layout(name){ if(name && name!=="Model") throw new Error("此图纸暂不支持布局切换"); this.fit(); }
+        layer_names(){ return this.layers; }
+        layer_off(){ return this.layers.map(n=>this.groups.get(n)?.visible?0:1); }
+        layer_frozen(){ return this.layers.map(()=>0); }
+        layer_locked(){ return this.layers.map(()=>0); }
+        set_layer_visibility(name,visible){ const g=this.groups.get(name); if(g)g.visible=!!visible; this.render(); }
+        set_layer_frozen(){ this.render(); }
+        pick_at(){ return null; }
+        select_at(){ return null; }
+        clear_selection(){ this.render(); }
+        entity_info(){ return []; }
+        render_stats(){ const s=this.data.stats||{}; return [s.strokes||0,s.fills||0,s.glyphs||0,s.pictures||0,s.fallbacks||0,s.skipped||0,s.strokes||0,s.fills||0,0]; }
+        font_resource_report(){ return this.fontReport; }
+        free(){ this.scene.traverse(o=>{ if(o.geometry)o.geometry.dispose(); if(o.material){ if(Array.isArray(o.material))o.material.forEach(m=>m.dispose());else o.material.dispose(); } }); this.renderer.dispose(); }
+      }
+
+      const fontBridge = {
+        text_style_info: pending_text_style_info,
+        add_font_resource: pending_add_font_resource,
+        add_font_alias: pending_add_font_alias,
+        apply_font_resources: compile_pending_document,
+        font_resource_report: pending_font_resource_report
+      };
 
       const canvas = document.querySelector("#canvas");
       const measureOverlay = document.querySelector("#measure-overlay");
@@ -375,53 +483,28 @@
           if (!["dwg", "dxf"].includes(extension)) throw new Error("目前仅支持 DWG / DXF 二维图纸");
           const bytes = await readDrawingBytes(drawing, serial);
           if (serial !== loadSerial) return;
-          // Parsing and scene compilation are separate WASM calls so the UI
-          // can identify which synchronous phase is taking too long.
           await new Promise(resolve => requestAnimationFrame(resolve));
           const parseStartedAt = performance.now();
           setStatus(`正在读取 ${drawing.name}…`);
           const entityCount = parse_document_from_file(bytes, drawing.name);
           const parseDurationMs = Math.round(performance.now() - parseStartedAt);
           if (serial !== loadSerial) return;
-          setStatus(`读取完成（${entityCount} 个实体），正在编译图形…`);
+          setStatus(`读取完成（${entityCount} 个实体），正在匹配 SHX 字体…`);
           await new Promise(resolve => requestAnimationFrame(resolve));
           const compileStartedAt = performance.now();
-          const primitiveCount = compile_pending_document();
+          const loadedFonts = await installAutomaticFonts(fontBridge);
+          const primitiveCount = JSON.parse(compiled_scene_json()).stats;
           const compileDurationMs = Math.round(performance.now() - compileStartedAt);
           if (serial !== loadSerial) return;
-          setStatus(`图形编译完成（${primitiveCount} 个图元，${(compileDurationMs / 1000).toFixed(2)} 秒），正在初始化 WebGL2…`);
+          setStatus(`图形编译完成（${Object.values(primitiveCount).reduce((a,b)=>a+b,0)} 个统计项），正在启动 Three.js WebGL2…`);
           await new Promise(resolve => requestAnimationFrame(resolve));
           const gpuStartedAt = performance.now();
-          let initDone = false;
-          let initViewer = null;
-          let initError = null;
-          create_viewer_from_compiled(canvas).then(
-            result => { initViewer = result; initDone = true; },
-            error => { initError = error; initDone = true; },
-          );
-          let lastInitStage = "";
-          while (!initDone) {
-            await new Promise(resolve => setTimeout(resolve, 500));
-            if (serial !== loadSerial) return;
-            const stage = viewer_init_stage();
-            const elapsed = ((performance.now() - gpuStartedAt) / 1000).toFixed(1);
-            if (stage !== lastInitStage) {
-              lastInitStage = stage;
-              setStatus(`WebGL2 初始化（${elapsed} 秒）：${stage}…`);
-            } else if (Number(elapsed) >= 10) {
-              setStatus(`WebGL2 初始化仍在等待（${elapsed} 秒）：${stage}…`);
-            }
-          }
-          if (initError) throw initError;
-          pendingViewer = initViewer;
+          const sceneData = JSON.parse(compiled_scene_json());
+          pendingViewer = new ThreeCadViewer(canvas, sceneData, pending_font_resource_report());
           const gpuDurationMs = Math.round(performance.now() - gpuStartedAt);
           if (serial !== loadSerial) { disposeViewer(pendingViewer); return; }
-          setStatus(`WebGL2 初始化完成（${(gpuDurationMs / 1000).toFixed(2)} 秒），正在匹配 SHX 字体…`);
-          const loadedFonts = await installAutomaticFonts(pendingViewer);
-          if (serial !== loadSerial) { disposeViewer(pendingViewer); return; }
           const layout = populateLayouts(pendingViewer.layout_names(), preferredLayout);
-          if (layout === "Model") pendingViewer.render();
-          else pendingViewer.set_layout(layout);
+          if (layout !== "Model") pendingViewer.set_layout(layout);
           viewer = pendingViewer;
           window.viewerDiagnostics = () => {
             const s = viewer.render_stats();
@@ -437,7 +520,7 @@
             .map(font => `${font.name} ${font.status === "parsed" ? `解析 ${font.shapes} 字形，中文样本命中 ${font.sampleHits}/12` : "解析失败"}`);
           const fontSummary = `SHX 下载 ${loadedFonts.loaded} 个，未匹配 ${loadedFonts.missing.length} 个，失败 ${loadedFonts.failed.length} 个`;
           const bigFontSummary = bigFontChecks.length ? `；BigFont：${bigFontChecks.join("；")}` : "；未取得可用 BigFont";
-          setStatus(`${drawing.name} 已打开${layout === "Model" ? "" : `（布局 ${layout}）`}，读取 ${(parseDurationMs / 1000).toFixed(1)} 秒，编译 ${(compileDurationMs / 1000).toFixed(1)} 秒，WebGL2 ${(gpuDurationMs / 1000).toFixed(1)} 秒，${fontSummary}${bigFontSummary}`);
+          setStatus(`${drawing.name} 已打开${layout === "Model" ? "" : `（布局 ${layout}）`}，读取 ${(parseDurationMs / 1000).toFixed(1)} 秒，编译 ${(compileDurationMs / 1000).toFixed(1)} 秒，Three.js ${(gpuDurationMs / 1000).toFixed(1)} 秒，${fontSummary}${bigFontSummary}`);
         } catch (error) {
           disposeViewer(pendingViewer);
           if (serial === loadSerial) {

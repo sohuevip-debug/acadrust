@@ -15,6 +15,21 @@ fn js_error(error: impl std::fmt::Display) -> JsValue {
     JsValue::from_str(&error.to_string())
 }
 
+#[inline]
+fn wgpu_webgl_max_texture_size() -> u32 {
+    web_sys::WebGl2RenderingContext::MAX_TEXTURE_SIZE
+}
+
+#[inline]
+fn wgpu_webgl_max_renderbuffer_size() -> u32 {
+    web_sys::WebGl2RenderingContext::MAX_RENDERBUFFER_SIZE
+}
+
+#[inline]
+fn wgpu_webgl_version() -> u32 {
+    web_sys::WebGl2RenderingContext::VERSION
+}
+
 thread_local! {
     static PENDING_DOCUMENT: RefCell<Option<CadDocument>> = const { RefCell::new(None) };
     static PENDING_COMPILED: RefCell<Option<(CadDocument, CompileOptions, Scene)>> = const { RefCell::new(None) };
@@ -655,8 +670,61 @@ impl Viewer {
         let config = surface
             .get_default_config(&adapter, width, height)
             .ok_or_else(|| js_error("the adapter has no compatible canvas format"))?;
+        // Probe the exact WebGL2 texture allocation used by the WebGL surface
+        // backend before entering wgpu's synchronous surface.configure call.
+        // This distinguishes a driver/context/texture-storage stall from a
+        // later framebuffer or wgpu presentation setup problem.
+        let gl = device.as_webgl_context()
+            .ok_or_else(|| js_error("wgpu WebGL2 device did not expose its WebGL2 context"))?;
+        let max_texture_size = gl.get_parameter(wgpu_webgl_max_texture_size())
+            .map_err(js_error)?
+            .as_f64()
+            .unwrap_or(0.0) as u32;
+        let max_renderbuffer_size = gl.get_parameter(wgpu_webgl_max_renderbuffer_size())
+            .map_err(js_error)?
+            .as_f64()
+            .unwrap_or(0.0) as u32;
+        let gl_version = gl.get_parameter(wgpu_webgl_version())
+            .ok()
+            .and_then(|value| value.as_string())
+            .unwrap_or_else(|| "unknown".to_string());
+        if gl.is_context_lost() {
+            return Err(js_error("WebGL2 context was lost before surface.configure"));
+        }
+        if config.width > max_texture_size || config.height > max_texture_size {
+            return Err(js_error(format!(
+                "Canvas {}×{} exceeds WebGL2 MAX_TEXTURE_SIZE {}",
+                config.width, config.height, max_texture_size
+            )));
+        }
         set_viewer_init_stage(format!(
-            "正在调用 Canvas surface.configure（{}×{}，{:?}）",
+            "WebGL2 context正常（{}，MAX_TEXTURE_SIZE={}，MAX_RENDERBUFFER_SIZE={}），正在测试 {}×{} 纹理分配",
+            gl_version, max_texture_size, max_renderbuffer_size, config.width, config.height
+        ));
+        let probe_texture = gl.create_texture()
+            .ok_or_else(|| js_error("WebGL2 could not create a diagnostic texture"))?;
+        gl.bind_texture(web_sys::WebGl2RenderingContext::TEXTURE_2D, Some(&probe_texture));
+        gl.tex_storage_2d(
+            web_sys::WebGl2RenderingContext::TEXTURE_2D,
+            1,
+            web_sys::WebGl2RenderingContext::SRGB8_ALPHA8,
+            config.width as i32,
+            config.height as i32,
+        );
+        let texture_error = gl.get_error();
+        gl.bind_texture(web_sys::WebGl2RenderingContext::TEXTURE_2D, None);
+        gl.delete_texture(Some(&probe_texture));
+        if texture_error != web_sys::WebGl2RenderingContext::NO_ERROR {
+            return Err(js_error(format!(
+                "WebGL2 {}×{} SRGB8_ALPHA8 纹理分配失败，GL error=0x{:04X}",
+                config.width, config.height, texture_error
+            )));
+        }
+        if gl.is_context_lost() {
+            return Err(js_error("WebGL2 context was lost during diagnostic texture allocation"));
+        }
+        set_viewer_init_stage(format!(
+            "纹理分配探测通过（{}×{}，SRGB8_ALPHA8），正在调用 wgpu surface.configure（{:?}）",
             config.width, config.height, config.format
         ));
         surface.configure(&device, &config);

@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::document::CadDocument;
 use crate::entities::{EntityType, Insert, LwPolyline, Text};
+use crate::objects::ObjectType;
 use crate::types::{Handle, Matrix3, Matrix4, Transform, Vector2, Vector3};
 
 use super::curves::{
@@ -2070,6 +2071,15 @@ impl Compiler<'_> {
                 crate::entities::modification::explode::explode_dimension_with_style(
                     dimension, style,
                 )
+            }
+            EntityType::Table(table) => {
+                let style = table.table_style_handle.as_ref()
+                    .and_then(|handle| self.doc.objects.get(handle))
+                    .and_then(|object| match object {
+                        ObjectType::TableStyle(style) => Some(style),
+                        _ => None,
+                    });
+                crate::entities::modification::explode::explode_table_with_style(table, style)
             }
             _ => entity.explode(),
         };

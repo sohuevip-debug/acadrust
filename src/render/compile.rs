@@ -1885,7 +1885,7 @@ impl Compiler<'_> {
             }
         }
         // A missing drawing font must resolve to the catalog's real
-        // simplex.shx. Do not synthesize substitute strokes: those can turn
+        // txt.shx. Do not synthesize substitute strokes: those can turn
         // ordinary Western text into unfamiliar or malformed-looking glyphs.
         let western_fallback = self.font_data("txt.shx")
             .and_then(super::shx::ShapeFont::load_bytes)

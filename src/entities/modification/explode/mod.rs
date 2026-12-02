@@ -12,6 +12,7 @@ use std::f64::consts::PI;
 
 use crate::entities::*;
 use crate::tables::DimStyle;
+use crate::objects::{TableFlowDirection, TableStyle};
 use crate::types::{Handle, Matrix3, Vector2, Vector3};
 
 // ============================================================================
@@ -390,9 +391,27 @@ fn table_border_lines(
 }
 
 fn explode_table(table: &Table) -> Vec<EntityType> {
+    explode_table_with_direction(table, TableFlowDirection::Down)
+}
+
+/// Explode a table using its owning TABLESTYLE flow direction. AutoCAD uses
+/// the upper-left insertion point for Down tables and the lower-left point for
+/// Up tables; treating both as Down shifts bottom-up tables into other drawing
+/// geometry.
+pub fn explode_table_with_style(table: &Table, style: Option<&TableStyle>) -> Vec<EntityType> {
+    let direction = style.map(|style| style.flow_direction).unwrap_or_default();
+    explode_table_with_direction(table, direction)
+}
+
+fn explode_table_with_direction(
+    table: &Table,
+    flow_direction: TableFlowDirection,
+) -> Vec<EntityType> {
     if table.rows.is_empty() || table.columns.is_empty() {
         return Vec::new();
     }
+    let flows_up = flow_direction == TableFlowDirection::Up;
+    let row_sign = if flows_up { 1.0 } else { -1.0 };
     let normal = if table.normal.length_squared() > 1e-20 {
         table.normal.normalize()
     } else {
@@ -417,9 +436,8 @@ fn explode_table(table: &Table) -> Vec<EntityType> {
             Some(*sum)
         }))
         .collect();
-    // A table insertion point is its upper-left corner. Rows extend down
-    // from that point (the same convention used by Table::bounding_box).
-    let point = |u: f64, v: f64| origin + horizontal * u - vertical * v;
+    // Down tables start at the upper-left; Up tables start at the lower-left.
+    let point = |u: f64, v: f64| origin + horizontal * u + vertical * (row_sign * v);
     let merged = table.canonical_merged_ranges();
     let mut result = Vec::new();
 
@@ -455,12 +473,14 @@ fn explode_table(table: &Table) -> Vec<EntityType> {
             hatch.normal = normal;
             hatch.elevation = origin.dot(&normal);
             let mut boundary = BoundaryPath::external();
+            let bottom = if flows_up { y[row_index] } else { -y[row_end + 1] };
+            let top = if flows_up { y[row_end + 1] } else { -y[row_index] };
             boundary.add_edge(BoundaryEdge::Polyline(PolylineEdge::new(
                 vec![
-                    Vector2::new(base_x + x[column_index], base_y - y[row_end + 1]),
-                    Vector2::new(base_x + x[column_end + 1], base_y - y[row_end + 1]),
-                    Vector2::new(base_x + x[column_end + 1], base_y - y[row_index]),
-                    Vector2::new(base_x + x[column_index], base_y - y[row_index]),
+                    Vector2::new(base_x + x[column_index], base_y + bottom),
+                    Vector2::new(base_x + x[column_end + 1], base_y + bottom),
+                    Vector2::new(base_x + x[column_end + 1], base_y + top),
+                    Vector2::new(base_x + x[column_index], base_y + top),
                 ],
                 true,
             )));
@@ -518,10 +538,14 @@ fn explode_table(table: &Table) -> Vec<EntityType> {
                         && range.bottom_row >= boundary
                 });
             if inside_merge { continue; }
-            let (row_index, edge) = if boundary == 0 {
+            let (row_index, edge) = if flows_up {
+                if boundary == 0 {
+                    (0, CellEdgeFlags::BOTTOM)
+                } else {
+                    (boundary - 1, CellEdgeFlags::TOP)
+                }
+            } else if boundary == 0 {
                 (0, CellEdgeFlags::TOP)
-            } else if boundary == table.rows.len() {
-                (boundary - 1, CellEdgeFlags::BOTTOM)
             } else {
                 (boundary - 1, CellEdgeFlags::BOTTOM)
             };
@@ -615,8 +639,11 @@ fn explode_table(table: &Table) -> Vec<EntityType> {
                 .map(|style| style.margin_bottom).unwrap_or(0.0);
             let left = x[column_index] + margin_left;
             let right = x[column_end + 1] - margin_right;
-            let top = y[row_index] + margin_top;
-            let bottom = y[row_end + 1] - margin_bottom;
+            let (top, bottom) = if flows_up {
+                (y[row_end + 1] - margin_top, y[row_index] + margin_bottom)
+            } else {
+                (y[row_index] + margin_top, y[row_end + 1] - margin_bottom)
+            };
             let alignment = content
                 .filter(|content| content.sets(CellStylePropertyFlags::ALIGNMENT))
                 .map(|content| content.alignment)

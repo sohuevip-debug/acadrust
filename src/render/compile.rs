@@ -1884,13 +1884,15 @@ impl Compiler<'_> {
         // Missing drawing fonts must not make text disappear. Always keep
         // the primary and Western fallback on a stroke font, and route CJK
         // through the Big Font slot so unavailable glyphs remain visible as '?'.
+        // A missing drawing font must resolve to the catalog's real
+        // simplex.shx. Do not synthesize substitute strokes: those can turn
+        // ordinary Western text into unfamiliar or malformed-looking glyphs.
         let simplex = self.font_data("simplex.shx")
             .and_then(super::shx::ShapeFont::load_bytes)
             .or_else(|| {
                 find_font_file(self.font_dirs, "simplex.shx", &["shx", "shp"])
                     .and_then(|path| super::shx::ShapeFont::load(&path))
-            })
-            .unwrap_or_else(super::stroke_font::font);
+            })?;
         let big_fonts = ["gbcbig.shx", "hztxt.shx", "hztxt2.shx"]
             .iter()
             .filter_map(|name| {
@@ -1980,9 +1982,15 @@ impl Compiler<'_> {
         // Render with the resolved SHX primary, or with simplex plus the
         // CJK BIGFONT chain when the drawing's primary SHX is unavailable.
         if primary_shape.is_some() || !big_fonts.is_empty() || configured_big {
+            // If the STYLE's primary SHX is unavailable, use simplex.shx
+            // for Western glyphs. Keep an explicitly configured BIGFONT only
+            // for its intended CJK code-page glyphs.
             let western_fallback = self.font_data("simplex.shx")
                 .and_then(super::shx::ShapeFont::load_bytes)
-                .unwrap_or_else(super::stroke_font::font);
+                .or_else(|| {
+                    find_font_file(self.font_dirs, "simplex.shx", &["shx", "shp"])
+                        .and_then(|path| super::shx::ShapeFont::load(&path))
+                })?;
             let primary = primary_shape.unwrap_or_else(|| western_fallback.clone());
             return Some(FaceFont::ShapeWithBig {
                 primary,

@@ -16,6 +16,8 @@ pub(crate) struct ShapeFont {
     shapes: HashMap<u16, ShapeDef>,
     names: HashMap<String, u16>,
     bigfont: Option<BigFontMetrics>,
+    /// Native-unit baseline ink padding detected from representative BIGFONT glyphs.
+    baseline_ink_padding: f64,
     /// Unicode SHX uses 16-bit shape numbers for subshape references.
     unicode: bool,
 }
@@ -126,7 +128,12 @@ impl ShapeFont {
         let Some(shape) = self.shapes.get(&number) else {
             return (Vec::new(), self.above() * 0.6);
         };
-        let (strokes, pen_advance) = interpret(self, &shape.codes, 0, vertical_text);
+        let (mut strokes, pen_advance) = interpret(self, &shape.codes, 0, vertical_text);
+        if self.baseline_ink_padding > 0.0 {
+            for point in strokes.iter_mut().flatten() {
+                point.y -= self.baseline_ink_padding;
+            }
+        }
         // BigFont CJK cells are fixed-width. Its shared 0x8E/0x8F prologue
         // and epilogue deliberately return the pen to the cell origin after
         // drawing; using that final x as the text advance would make every
@@ -217,6 +224,7 @@ fn parse_shp(text: &str) -> Option<ShapeFont> {
         shapes,
         names,
         bigfont: None,
+        baseline_ink_padding: 0.0,
         unicode,
     })
 }
@@ -286,7 +294,7 @@ pub(super) fn parse_shx(data: &[u8]) -> Option<ShapeFont> {
         .and_then(|shape| shape.codes.first().copied())
         .unwrap_or(1)
         .max(1) as f64;
-    Some(ShapeFont { above, shapes, names, bigfont: None, unicode })
+    Some(ShapeFont { above, shapes, names, bigfont: None, baseline_ink_padding: 0.0, unicode })
 }
 
 fn parse_bigfont(data: &[u8], content_start: usize) -> Option<ShapeFont> {
@@ -326,7 +334,70 @@ fn parse_bigfont(data: &[u8], content_start: usize) -> Option<ShapeFont> {
     if shapes.is_empty() { return None; }
     let metrics = parse_bigfont_metrics(shapes.get(&0).map(|s| s.codes.as_slice()).unwrap_or(&[]));
     let above = metrics.map(|m| m.base_up).unwrap_or(1.0).max(1.0);
-    Some(ShapeFont { above, shapes, names: HashMap::new(), bigfont: metrics, unicode: false })
+    let mut font = ShapeFont {
+        above,
+        shapes,
+        names: HashMap::new(),
+        bigfont: metrics,
+        baseline_ink_padding: 0.0,
+        unicode: false,
+    };
+    font.baseline_ink_padding = detect_bigfont_baseline_ink_padding(&font);
+    Some(font)
+}
+
+/// Port of @mlightcad/shx-parser's BIGFONT baseline-ink-padding detection.
+/// Only fonts without a descender band are sampled; top-zone punctuation is
+/// excluded, and the median of representative double-byte body glyphs is used.
+fn detect_bigfont_baseline_ink_padding(font: &ShapeFont) -> f64 {
+    const SAMPLE_CODES: &[u16] = &[
+        0xcbc4, 0xb2e3, 0xc2a5, 0xc3e6, 0xd6d0, 0xb9fa, 0xd5e2, 0xb5c4,
+        0xcac2, 0xd2bb, 0xc0b4, 0xc9fa, 0xd3d0, 0xced2, 0xcdea, 0xcbfb,
+        0xb2bb, 0xc8cb, 0xc4ea, 0xcbad, 0xc7b0, 0xc9cf, 0xc3c7, 0xcfc2,
+        0xb5bd, 0xc8a5, 0xcbb5, 0xb7a8, 0xcab1, 0xb3c9, 0xb7bd, 0xd6f7,
+        0xbbfa, 0xc6f7, 0xb9ab, 0xcafd, 0xd6d8,
+    ];
+    const MIN_SAMPLES: usize = 8;
+    const MAX_SAMPLES: usize = 48;
+    let Some(metrics) = font.bigfont else { return 0.0; };
+    if metrics.base_down > 0.0 || metrics.height <= 0.0 {
+        return 0.0;
+    }
+    let max_body_min_y = metrics.height * 0.4;
+    let mut samples = Vec::with_capacity(MAX_SAMPLES);
+    let mut seen = std::collections::HashSet::new();
+    let mut consider = |code: u16| {
+        if samples.len() >= MAX_SAMPLES || code <= 0xff || !seen.insert(code) {
+            return;
+        }
+        let Some(shape) = font.shapes.get(&code) else { return; };
+        let (strokes, _) = interpret(font, &shape.codes, 0, false);
+        let min_y = strokes.iter().flatten().map(|point| point.y)
+            .fold(f64::INFINITY, f64::min);
+        if min_y.is_finite() && min_y > 0.0 && min_y <= max_body_min_y {
+            samples.push(min_y);
+        }
+    };
+    for code in SAMPLE_CODES {
+        consider(*code);
+        if samples.len() >= MAX_SAMPLES { break; }
+    }
+    if samples.len() < MIN_SAMPLES {
+        for code in font.shapes.keys() {
+            consider(*code);
+            if samples.len() >= MAX_SAMPLES { break; }
+        }
+    }
+    if samples.len() < MIN_SAMPLES {
+        return 0.0;
+    }
+    samples.sort_by(f64::total_cmp);
+    let mid = samples.len() / 2;
+    if samples.len() % 2 == 0 {
+        (samples[mid - 1] + samples[mid]) * 0.5
+    } else {
+        samples[mid]
+    }
 }
 
 fn read_u16(data: &[u8], cursor: &mut usize) -> Option<u16> {
@@ -725,6 +796,47 @@ fn skip_command(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bigfont_baseline_padding_uses_median_body_glyph_ink_offset() {
+        let mut shapes = HashMap::new();
+        shapes.insert(0, ShapeDef { codes: vec![0] });
+        for code in [0xcbc4, 0xb2e3, 0xc2a5, 0xc3e6, 0xd6d0, 0xb9fa, 0xd5e2, 0xb5c4] {
+            // Pen-up to y=10, then draw a vertical stroke: representative
+            // body glyphs have their lowest ink ten native units above baseline.
+            shapes.insert(code, ShapeDef { codes: vec![8, 0, 10, 1, 8, 0, 10, 0] });
+        }
+        let font = ShapeFont {
+            above: 100.0,
+            shapes,
+            names: HashMap::new(),
+            bigfont: Some(BigFontMetrics {
+                height: 100.0, width: 100.0, base_up: 100.0, base_down: 0.0,
+                extended: false, vertical: false, vertical_dual: false,
+            }),
+            baseline_ink_padding: 0.0,
+            unicode: false,
+        };
+        assert!((detect_bigfont_baseline_ink_padding(&font) - 10.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn bigfont_with_descender_band_does_not_receive_ink_padding() {
+        let mut font = ShapeFont {
+            above: 100.0,
+            shapes: HashMap::new(),
+            names: HashMap::new(),
+            bigfont: Some(BigFontMetrics {
+                height: 120.0, width: 100.0, base_up: 100.0, base_down: 20.0,
+                extended: false, vertical: false, vertical_dual: false,
+            }),
+            baseline_ink_padding: 0.0,
+            unicode: false,
+        };
+        assert_eq!(detect_bigfont_baseline_ink_padding(&font), 0.0);
+        font.bigfont = None;
+        assert_eq!(detect_bigfont_baseline_ink_padding(&font), 0.0);
+    }
 
     #[test]
     fn binary_arc_bytes_preserve_clockwise_sign_and_full_radius() {

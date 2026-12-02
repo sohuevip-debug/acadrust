@@ -621,9 +621,11 @@ fn interpret_unifont_subshape(
     );
     finish(&mut child_current, &mut child_strokes);
 
-    // A subshape is also a pen movement: even a glyph with no drawable
-    // strokes must return its endpoint to the parent program.
-    if !child_strokes.is_empty() {
+    // Match MLightCAD's UNIFONT insertion semantics: an empty subshape
+    // (for example an intentionally blank glyph component) must not disturb
+    // the caller's current point or active polyline. Only a drawable child
+    // is inserted and allowed to return its endpoint to the parent.
+    if child_strokes.iter().any(|chain| chain.len() >= 2) {
         finish(current, strokes);
         for mut chain in child_strokes {
             for point in &mut chain {
@@ -633,11 +635,11 @@ fn interpret_unifont_subshape(
                 strokes.push(chain);
             }
         }
-    }
-    parent.x = origin.x + child.x * parent_scale;
-    parent.y = origin.y + child.y * parent_scale;
-    if parent.down && !current.is_empty() {
-        current.push(Vector2::new(parent.x, parent.y));
+        parent.x = origin.x + child.x * parent_scale;
+        parent.y = origin.y + child.y * parent_scale;
+        if parent.down {
+            current.push(Vector2::new(parent.x, parent.y));
+        }
     }
 }
 
@@ -1031,6 +1033,34 @@ mod tests {
         assert!((advance - 25.0).abs() < 1e-9, "child endpoint must be returned before parent drawing continues");
         assert!(strokes.iter().any(|line| line.iter().any(|p| (p.x - 15.0).abs() < 1e-9)));
         assert!(strokes.iter().any(|line| line.iter().any(|p| (p.x - 25.0).abs() < 1e-9)));
+    }
+
+    #[test]
+    fn empty_unifont_subshape_does_not_advance_or_break_parent_polyline() {
+        let mut shapes = HashMap::new();
+        shapes.insert(0, ShapeDef { codes: vec![0] });
+        // The child moves its local pen but produces no drawable geometry.
+        shapes.insert(3, ShapeDef { codes: vec![2, 8, 20, 0] });
+        let font = ShapeFont {
+            above: 10.0,
+            base_down: 0.0,
+            shapes,
+            names: HashMap::new(),
+            bigfont: None,
+            ink_em_height: 0.0,
+            baseline_ink_padding: 0.0,
+            unifont: true,
+            unifont_baseline_origin: true,
+            unicode: true,
+        };
+        let (strokes, advance) = interpret(
+            &font,
+            &[1, 8, 10, 0, 7, 0, 3, 8, 5, 0],
+            0,
+            false,
+        );
+        assert_eq!(advance, 15.0, "blank child must not change the parent advance");
+        assert!(strokes.iter().any(|line| line.iter().any(|p| (p.x - 15.0).abs() < 1e-9)));
     }
 
     #[test]

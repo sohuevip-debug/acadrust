@@ -58,8 +58,9 @@ pub(crate) fn inspect_shape_font(
         if let Some(number) = font.western_glyph_number(*character) {
             return font.contains_number(number);
         }
-        let encoded = encoding.encode(&character.to_string()).0;
-        encoded.len() == 2 && font.contains_number(u16::from_be_bytes([encoded[0], encoded[1]]))
+        let text = character.to_string();
+        let (encoded, _, had_errors) = encoding.encode(&text);
+        !had_errors && encoded.len() == 2 && font.contains_number(u16::from_be_bytes([encoded[0], encoded[1]]))
     }).count();
     Some((font.shapes.len(), hits))
 }

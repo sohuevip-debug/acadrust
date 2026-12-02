@@ -854,6 +854,54 @@ pub fn compile_pending_document() -> Result<usize, JsValue> {
     Ok(primitive_count)
 }
 
+
+/// Export the compiled display list for the browser's Three.js renderer.
+/// Geometry stays vector-based; SHX glyph outlines are already present as strokes.
+#[wasm_bindgen]
+pub fn compiled_scene_json() -> Result<String, JsValue> {
+    PENDING_COMPILED.with(|slot| {
+        let borrowed = slot.borrow();
+        let (_, _, scene) = borrowed.as_ref()
+            .ok_or_else(|| js_error("没有已编译的图形，请重新打开文件"))?;
+        let strokes: Vec<_> = scene.strokes.iter().filter(|s| s.points.len() >= 2).map(|s| {
+            serde_json::json!({
+                "layer": s.style.layer,
+                "points": s.points.iter().map(|p| [p.x, p.y, p.z]).collect::<Vec<_>>(),
+                "closed": s.closed,
+                "rgb": if s.style.aci7 { [32, 32, 32] } else { s.style.rgb },
+                "opacity": s.style.opacity,
+                "lineweight": s.style.lineweight_mm,
+                "cosmetic": s.style.cosmetic
+            })
+        }).collect();
+        let fills: Vec<_> = scene.fills.iter().filter(|f| !f.triangles.is_empty()).map(|f| {
+            serde_json::json!({
+                "layer": f.style.layer,
+                "points": f.triangles.iter().map(|p| [p.x, p.y, p.z]).collect::<Vec<_>>(),
+                "rgb": if f.style.aci7 { [32, 32, 32] } else { f.style.rgb },
+                "opacity": f.style.opacity,
+                "background": f.background
+            })
+        }).collect();
+        let bounds = scene.bounds_min_max().map(|(a,b)| {
+            serde_json::json!({"min":[a.x,a.y,a.z],"max":[b.x,b.y,b.z]})
+        });
+        serde_json::to_string(&serde_json::json!({
+            "strokes": strokes,
+            "fills": fills,
+            "bounds": bounds,
+            "stats": {
+                "strokes": scene.strokes.len(),
+                "fills": scene.fills.len(),
+                "glyphs": scene.glyphs.len(),
+                "pictures": scene.pictures.len(),
+                "fallbacks": scene.fallbacks.len(),
+                "skipped": scene.skipped.len()
+            }
+        })).map_err(js_error)
+    })
+}
+
 /// Initialize WebGL2 and upload an already-compiled scene to the canvas.
 #[wasm_bindgen]
 pub async fn create_viewer_from_compiled(canvas: HtmlCanvasElement) -> Result<Viewer, JsValue> {

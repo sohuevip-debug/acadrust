@@ -605,7 +605,7 @@ fn interpret_unifont_subshape(
     let mut child_stack = Vec::new();
     let mut child_strokes = Vec::new();
     let mut child_current = if child.down {
-        vec![Vector2::ZERO]
+        vec![Vector2::new(0.0, 0.0)]
     } else {
         Vec::new()
     };
@@ -991,6 +991,40 @@ fn skip_command(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unifont_subshape_keeps_parent_pen_state_and_uses_local_stack() {
+        let mut shapes = HashMap::new();
+        shapes.insert(0, ShapeDef { codes: vec![0] });
+        // Child glyph deliberately toggles its own pen state. Those changes
+        // must not leak back into the parent UNIFONT glyph.
+        shapes.insert(3, ShapeDef {
+            codes: vec![2, 8, 0, 5, 1, 8, 5, 0],
+        });
+        let font = ShapeFont {
+            above: 10.0,
+            base_down: 0.0,
+            shapes,
+            names: HashMap::new(),
+            bigfont: None,
+            ink_em_height: 0.0,
+            baseline_ink_padding: 0.0,
+            unifont: true,
+            unifont_baseline_origin: true,
+            unicode: true,
+        };
+        // Draw a parent stroke, insert child #3, then continue drawing.
+        let (strokes, advance) = interpret(
+            &font,
+            &[1, 8, 10, 0, 7, 3, 0, 8, 10, 0, 0],
+            0,
+            false,
+        );
+        assert!(strokes.len() >= 3, "child geometry and both parent segments must survive");
+        assert!((advance - 20.0).abs() < 1e-9, "child endpoint must not replace parent endpoint");
+        assert!(strokes.iter().any(|line| line.iter().any(|p| (p.x - 10.0).abs() < 1e-9)));
+        assert!(strokes.iter().any(|line| line.iter().any(|p| (p.x - 20.0).abs() < 1e-9)));
+    }
 
     #[test]
     fn bigfont_baseline_padding_uses_median_body_glyph_ink_offset() {

@@ -67,8 +67,8 @@ pub(crate) fn place_label_with_big_fonts(
             }
             let character = ch.to_string();
             for (font, encoding) in big_fonts {
-                let encoded = encoding.encode(&character).0;
-                if encoded.len() == 2 {
+                let (encoded, _, had_errors) = encoding.encode(&character);
+                if !had_errors && encoded.len() == 2 {
                     let number = u16::from_be_bytes([encoded[0], encoded[1]]);
                     if font.contains_number(number) {
                         return normalized_glyph(font, number, primary.above(), label.vertical_text);

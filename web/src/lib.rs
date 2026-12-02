@@ -668,9 +668,17 @@ impl Viewer {
             .await
             .map_err(js_error)?;
         set_viewer_init_stage("GPU device 已创建，正在查询 Canvas surface 能力");
-        let config = surface
+        let mut config = surface
             .get_default_config(&adapter, width, height)
             .ok_or_else(|| js_error("the adapter has no compatible canvas format"))?;
+        // wgpu-hal's WebGL2 backend compiles a fullscreen sRGB presentation
+        // shader inside surface.configure() for sRGB formats. Prefer linear
+        // RGBA8 when supported: browser canvas output is still valid, and this
+        // avoids that extra shader compilation in the fragile initialization path.
+        let capabilities = surface.get_capabilities(&adapter);
+        if capabilities.formats.contains(&wgpu::TextureFormat::Rgba8Unorm) {
+            config.format = wgpu::TextureFormat::Rgba8Unorm;
+        }
         // Probe the exact WebGL2 texture allocation used by the WebGL surface
         // backend before entering wgpu's synchronous surface.configure call.
         // This distinguishes a driver/context/texture-storage stall from a
@@ -712,7 +720,7 @@ impl Viewer {
         gl.tex_storage_2d(
             web_sys::WebGl2RenderingContext::TEXTURE_2D,
             1,
-            web_sys::WebGl2RenderingContext::SRGB8_ALPHA8,
+            web_sys::WebGl2RenderingContext::RGBA8,
             config.width as i32,
             config.height as i32,
         );
@@ -721,7 +729,7 @@ impl Viewer {
             gl.bind_texture(web_sys::WebGl2RenderingContext::TEXTURE_2D, None);
             gl.delete_texture(Some(&probe_texture));
             return Err(js_error(format!(
-                "WebGL2 {}×{} SRGB8_ALPHA8 纹理分配失败，GL error=0x{:04X}",
+                "WebGL2 {}×{} RGBA8 纹理分配失败，GL error=0x{:04X}",
                 config.width, config.height, texture_error
             )));
         }
@@ -756,7 +764,7 @@ impl Viewer {
             return Err(js_error("WebGL2 context was lost during texture/framebuffer diagnostics"));
         }
         set_viewer_init_stage(format!(
-            "纹理与 framebuffer 探测均通过（{}×{}，SRGB8_ALPHA8），正在调用 wgpu surface.configure（{:?}）",
+            "纹理与 framebuffer 探测均通过（{}×{}，RGBA8），正在调用 wgpu surface.configure（{:?}）",
             config.width, config.height, config.format
         ));
         surface.configure(&device, &config);

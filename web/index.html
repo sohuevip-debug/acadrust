@@ -182,7 +182,9 @@
             geometry.setAttribute("position", new THREE.Float32BufferAttribute(batch.positions, 3));
             geometry.setAttribute("color", new THREE.Float32BufferAttribute(batch.colors, 3));
             const material = new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true, transparent: batch.opacity < 1, opacity: batch.opacity, side: THREE.DoubleSide, depthWrite: false });
-            (this.groups.get(batch.layer) || this.scene).add(new THREE.Mesh(geometry, material));
+            const fillMesh = new THREE.Mesh(geometry, material);
+            fillMesh.userData.cadKind = "fill";
+            (this.groups.get(batch.layer) || this.scene).add(fillMesh);
           }
 
           const strokeBatches = new Map();
@@ -270,7 +272,9 @@
             const material = new THREE.MeshBasicMaterial({ map:texture, transparent:true, opacity:1, side:THREE.DoubleSide, depthTest:false, depthWrite:false });
             const layer = glyph.layer || "0";
             if (!this.groups.has(layer)) { const group = new THREE.Group(); group.name=layer; this.groups.set(layer,group); this.layers.push(layer); this.scene.add(group); }
-            this.groups.get(layer).add(new THREE.Mesh(geometry,material));
+            const glyphMesh = new THREE.Mesh(geometry,material);
+            glyphMesh.userData.cadKind = "glyph";
+            this.groups.get(layer).add(glyphMesh);
           }
           this.width = Math.max(1, canvas.width); this.height = Math.max(1, canvas.height);
           this.resize(this.width, this.height);
@@ -330,7 +334,18 @@
         select_at(){ return null; }
         clear_selection(){ this.render(); }
         entity_info(){ return []; }
-        render_stats(){ const s=this.data.stats||{}; return [s.strokes||0,s.fills||0,s.glyphs||0,s.pictures||0,s.fallbacks||0,s.skipped||0,s.strokes||0,s.fills||0,0]; }
+        render_stats(){
+          const s=this.data.stats||{};
+          let lineObjects=0, fillObjects=0, glyphObjects=0, surfaceObjects=0;
+          this.scene.traverse(o=>{
+            if (!o.isMesh && !o.isLineSegments) return;
+            if (o.userData?.cadKind === "glyph") glyphObjects++;
+            else if (o.userData?.cadKind === "fill") { fillObjects++; surfaceObjects++; }
+            else if (o.isLineSegments) lineObjects++;
+            else surfaceObjects++;
+          });
+          return [s.strokes||0,s.fills||0,s.glyphs||0,s.pictures||0,s.fallbacks||0,s.skipped||0,lineObjects,fillObjects,glyphObjects+surfaceObjects];
+        }
         font_resource_report(){ return this.fontReport; }
         free(){ this.scene.traverse(o=>{ if(o.geometry)o.geometry.dispose(); if(o.material){ if(Array.isArray(o.material))o.material.forEach(m=>m.dispose());else o.material.dispose(); } }); this.renderer.dispose(); }
       }

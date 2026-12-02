@@ -273,11 +273,13 @@ impl FaceFont {
                 font.glyph(number).1
             }
             Self::ShapeWithBig { primary, big_fonts, fallback } => {
-                if let Some(number) = primary.western_glyph_number(ch) {
-                    return primary.glyph(number).1;
-                }
+                // Western text always uses txt.shx, even when the drawing's
+                // original STYLE font contains a same-numbered glyph.
                 if let Some(number) = fallback.western_glyph_number(ch) {
                     return fallback.glyph(number).1 * primary.above() / fallback.above();
+                }
+                if let Some(number) = primary.western_glyph_number(ch) {
+                    return primary.glyph(number).1;
                 }
                 let character = ch.to_string();
                 for (font, encoding) in big_fonts {

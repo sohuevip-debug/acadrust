@@ -118,7 +118,7 @@ export class CadFontLoader {
       catalog = await this.loadCatalog();
     } catch (error) {
       console.warn("CAD font catalog unavailable; using built-in stroke fallback.", error);
-      return { loaded: 0, missing: [...requested], failed: [] };
+      return { loaded: 0, missing: [...requested], failed: [], parsed: [] };
     }
 
     const files = new Map();

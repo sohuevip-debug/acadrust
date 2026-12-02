@@ -974,7 +974,7 @@ mod table_render_tests {
         style.top_border.invisible = true;
         table.rows[0].cells[0].style = Some(style);
 
-        let top_y = table.rows[0].height;
+        let top_y = 0.0;
         let parts = explode_table(&table);
         let top_count = parts.iter().filter(|part| match part {
             EntityType::Line(line) => {

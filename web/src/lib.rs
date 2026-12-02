@@ -651,12 +651,13 @@ impl Viewer {
             })
             .await
             .map_err(js_error)?;
-        set_viewer_init_stage("GPU device 已创建，正在配置 Canvas surface");
+        set_viewer_init_stage("GPU device 已创建，正在查询 Canvas surface 能力");
         let config = surface
             .get_default_config(&adapter, width, height)
             .ok_or_else(|| js_error("the adapter has no compatible canvas format"))?;
+        set_viewer_init_stage("Canvas surface 能力查询完成，正在调用 surface.configure");
         surface.configure(&device, &config);
-        set_viewer_init_stage("正在创建渲染管线与着色器");
+        set_viewer_init_stage("Canvas surface.configure 已返回，正在创建渲染管线与着色器");
         let mut renderer = Renderer::new(
             &device,
             &queue,

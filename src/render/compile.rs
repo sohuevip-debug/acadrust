@@ -1881,9 +1881,6 @@ impl Compiler<'_> {
                 }
             }
         }
-        // Missing drawing fonts must not make text disappear. Always keep
-        // the primary and Western fallback on a stroke font, and route CJK
-        // through the Big Font slot so unavailable glyphs remain visible as '?'.
         // A missing drawing font must resolve to the catalog's real
         // simplex.shx. Do not synthesize substitute strokes: those can turn
         // ordinary Western text into unfamiliar or malformed-looking glyphs.

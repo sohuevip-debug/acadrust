@@ -218,13 +218,13 @@
         free(){ this.scene.traverse(o=>{ if(o.geometry)o.geometry.dispose(); if(o.material){ if(Array.isArray(o.material))o.material.forEach(m=>m.dispose());else o.material.dispose(); } }); this.renderer.dispose(); }
       }
 
-      const fontBridge = {
+      const createFontBridge = () => ({
         text_style_info: pending_text_style_info,
         add_font_resource: pending_add_font_resource,
         add_font_alias: pending_add_font_alias,
         apply_font_resources: compile_pending_document,
         font_resource_report: pending_font_resource_report
-      };
+      });
 
       const canvas = document.querySelector("#canvas");
       const measureOverlay = document.querySelector("#measure-overlay");
@@ -493,7 +493,7 @@
           setStatus(`读取完成（${entityCount} 个实体），正在匹配 SHX 字体…`);
           await new Promise(resolve => requestAnimationFrame(resolve));
           const compileStartedAt = performance.now();
-          const loadedFonts = await installAutomaticFonts(fontBridge);
+          const loadedFonts = await installAutomaticFonts(createFontBridge());
           const sceneData = JSON.parse(compiled_scene_json());
           const primitiveCount = sceneData.stats;
           const compileDurationMs = Math.round(performance.now() - compileStartedAt);

@@ -10,7 +10,7 @@
  * per-file in-flight request deduplication, and one registration per viewer.
  */
 
-const DEFAULT_SHX_FONTS = ["simplex.shx", "txt.shx", "gbcbig.shx", "hztxt.shx", "hztxt2.shx"];
+const DEFAULT_SHX_FONTS = ["isocp.shx", "romans.shx", "simplex.shx", "txt.shx", "gbcbig.shx", "hztxt.shx", "hztxt2.shx"];
 const FONT_EXTENSIONS = /\.(shx|shp)$/i;
 
 function basename(value) {

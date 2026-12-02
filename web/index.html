@@ -233,14 +233,22 @@
             texture.magFilter = THREE.LinearFilter;
             const worldH = glyph.height;
             const worldW = Math.max(worldH * 0.12, (metrics.width / px) * worldH * (glyph.width_factor || 1));
-            const ax = glyph.axis_x || [Math.cos(glyph.rotation || 0), Math.sin(glyph.rotation || 0), 0];
-            const ay = glyph.axis_y || [-Math.sin(glyph.rotation || 0), Math.cos(glyph.rotation || 0), 0];
+            let ax = glyph.axis_x || [Math.cos(glyph.rotation || 0), Math.sin(glyph.rotation || 0), 0];
+            let ay = glyph.axis_y || [-Math.sin(glyph.rotation || 0), Math.cos(glyph.rotation || 0), 0];
+            if (glyph.backward) ax = ax.map(v => -v);
+            if (glyph.upside_down) ay = ay.map(v => -v);
             const a = glyph.anchor;
             const hAlign = glyph.horizontal || 0;
-            const shift = hAlign === 1 ? -worldW / 2 : hAlign === 2 ? -worldW : 0;
+            const shift = (hAlign === 1 || hAlign === 4) ? -worldW / 2 : (hAlign === 2 ? -worldW : 0);
+            const vertical = glyph.vertical || 0;
+            const baselineOffset = vertical === 1 ? worldH * 0.22 : vertical === 2 ? -worldH * 0.28 : vertical === 3 ? -worldH * 0.78 : 0;
             const x0 = shift, x1 = shift + worldW;
-            const y0 = -worldH * 0.22, y1 = worldH * 0.78;
-            const point = (x, y) => [a[0] + ax[0]*x + ay[0]*y, a[1] + ax[1]*x + ay[1]*y, a[2] + ax[2]*x + ay[2]*y];
+            const y0 = baselineOffset - worldH * 0.22, y1 = baselineOffset + worldH * 0.78;
+            const shear = Math.tan(Math.max(-1.2, Math.min(1.2, glyph.oblique || 0)));
+            const point = (x, y) => {
+              const sx = x + shear * y;
+              return [a[0] + ax[0]*sx + ay[0]*y, a[1] + ax[1]*sx + ay[1]*y, a[2] + ax[2]*sx + ay[2]*y];
+            };
             const positions = [...point(x0,y0), ...point(x1,y0), ...point(x1,y1), ...point(x0,y1)];
             const geometry = new THREE.BufferGeometry();
             geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions,3));

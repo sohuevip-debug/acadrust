@@ -18,17 +18,17 @@ fn js_error(error: impl std::fmt::Display) -> JsValue {
 thread_local! {
     static PENDING_DOCUMENT: RefCell<Option<CadDocument>> = const { RefCell::new(None) };
     static PENDING_COMPILED: RefCell<Option<(CadDocument, CompileOptions, Scene)>> = const { RefCell::new(None) };
-    static VIEWER_INIT_STAGE: RefCell<&'static str> = const { RefCell::new("等待初始化") };
+    static VIEWER_INIT_STAGE: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
-fn set_viewer_init_stage(stage: &'static str) {
-    VIEWER_INIT_STAGE.with(|value| *value.borrow_mut() = stage);
+fn set_viewer_init_stage(stage: impl Into<String>) {
+    VIEWER_INIT_STAGE.with(|value| *value.borrow_mut() = stage.into());
 }
 
 /// Current WebGL2 initialization sub-stage, readable while async initialization is pending.
 #[wasm_bindgen]
 pub fn viewer_init_stage() -> String {
-    VIEWER_INIT_STAGE.with(|value| (*value.borrow()).to_string())
+    VIEWER_INIT_STAGE.with(|value| value.borrow().clone())
 }
 
 /// A persistent browser viewer. The document and GPU resources stay alive so
@@ -655,7 +655,10 @@ impl Viewer {
         let config = surface
             .get_default_config(&adapter, width, height)
             .ok_or_else(|| js_error("the adapter has no compatible canvas format"))?;
-        set_viewer_init_stage("Canvas surface 能力查询完成，正在调用 surface.configure");
+        set_viewer_init_stage(format!(
+            "正在调用 Canvas surface.configure（{}×{}，{:?}）",
+            config.width, config.height, config.format
+        ));
         surface.configure(&device, &config);
         set_viewer_init_stage("Canvas surface.configure 已返回，正在创建渲染管线与着色器");
         let mut renderer = Renderer::new(

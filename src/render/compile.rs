@@ -1690,8 +1690,12 @@ impl Compiler<'_> {
                 let Some(entity) = self.doc.get_entity(*handle) else {
                     continue;
                 };
+                let child_source = EntityRef {
+                    handle: entity.common().handle,
+                    insert_path: child_path.clone(),
+                };
                 self.draw(entity, &child, &to_world, &child_path);
-                if self.budget.as_ref().is_some_and(|budget| budget.exceeded) {
+                if self.budget_spent(entity, &child_source) {
                     break;
                 }
             }
